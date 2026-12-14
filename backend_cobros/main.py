@@ -19,10 +19,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # 1. Configuración de la Base de Datos (PostgreSQL Neon)
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://neondb_owner:REDACTED@ep-bold-breeze-amsykmxb-pooler.c-5.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
-)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("Falta la variable de entorno DATABASE_URL")
 
 engine = create_engine(
     DATABASE_URL,
@@ -308,7 +307,6 @@ def get_db():
 # ============= FUNCIONES AUXILIARES =============
 
 def hash_password(password: str) -> str:
-    print(f"Contraseña recibida para hash: '{password}' (len={len(password)})")
     if len(password) > 72:
         raise ValueError("La contraseña no puede tener más de 72 caracteres.")
     return pwd_context.hash(password)

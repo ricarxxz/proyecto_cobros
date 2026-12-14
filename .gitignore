@@ -2,6 +2,9 @@
 .env
 .venv
 venv/
+backend_cobros/venv/
+secrets.txt
+analyze_output.txt
 
 # Python
 __pycache__/
