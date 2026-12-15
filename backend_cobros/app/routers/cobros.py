@@ -1,0 +1,203 @@
+from datetime import date, datetime, timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+from sqlalchemy.sql import func
+
+from app.core.access import verificar_acceso_cliente
+from app.core.database import get_db
+from app.core.security import get_current_user, hash_password, verify_password
+from app.models import *
+from app.schemas import *
+from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+
+router = APIRouter()
+@router.post("/api/cobros/registrar-pago")
+def registrar_pago(pago: PagoCuotaRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Registra el pago de una cuota.
+    Los trabajadores solo pueden registrar pagos de sus clientes.
+    """
+    usuario_id = current_user.id
+    cuota = db.query(Cuota).filter(Cuota.id == pago.cuota_id).first()
+    if not cuota:
+        raise HTTPException(status_code=404, detail="Cuota no encontrada")
+    
+    prestamo = db.query(Prestamo).filter(Prestamo.id == cuota.prestamo_id).first()
+    if not prestamo:
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+    
+    cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id).first()
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    
+    # Verificar que el cliente pertenece a la cuenta del usuario
+    verificar_acceso_cliente(db, cliente, current_user)
+
+    # Registrar pago
+    pago_obj = PagoCuota(
+        cuota_id=pago.cuota_id,
+        prestamo_id=cuota.prestamo_id,
+        cantidad_pagada=pago.cantidad_pagada,
+        usuario_id=usuario_id
+    )
+    db.add(pago_obj)
+
+    cantidad = pago.cantidad_pagada
+
+    cuota.valor_pagado = round(cuota.valor_pagado + cantidad, 2)
+    restante = round(cuota.valor_cuota - cuota.valor_pagado, 2)
+
+    if restante <= 0:
+        # Pagó completo o con exceso
+        exceso = abs(restante)
+        cuota.valor_pagado = cuota.valor_cuota
+        cuota.valor_pendiente = 0
+        cuota.pagada = True
+
+        if exceso > 0:
+            siguientes = db.query(Cuota).filter(
+                Cuota.prestamo_id == prestamo.id,
+                Cuota.numero_cuota > cuota.numero_cuota,
+                Cuota.pagada == False
+            ).order_by(Cuota.numero_cuota).all()
+
+            for sig in siguientes:
+                if exceso <= 0:
+                    break
+                necesita = round(sig.valor_cuota - sig.valor_pagado, 2)
+                if necesita <= 0:
+                    continue
+                if exceso >= necesita:
+                    sig.valor_pagado = round(sig.valor_pagado + necesita, 2)
+                    sig.valor_pendiente = 0
+                    sig.pagada = True
+                    exceso = round(exceso - necesita, 2)
+                else:
+                    sig.valor_pagado = round(sig.valor_pagado + exceso, 2)
+                    sig.valor_pendiente = round(sig.valor_cuota - sig.valor_pagado, 2)
+                    exceso = 0
+    else:
+        # Pagó menos de lo que vale la cuota
+        falta = restante
+        cuota.valor_pendiente = falta
+
+        siguiente = db.query(Cuota).filter(
+            Cuota.prestamo_id == prestamo.id,
+            Cuota.numero_cuota > cuota.numero_cuota,
+            Cuota.pagada == False
+        ).order_by(Cuota.numero_cuota).first()
+
+        if siguiente:
+            cuota.valor_pendiente = 0
+            cuota.pagada = True
+            siguiente.valor_cuota = round(siguiente.valor_cuota + falta, 2)
+            siguiente.valor_pendiente = round(siguiente.valor_pendiente + falta, 2)
+
+    # Recalcular deuda real desde las cuotas pendientes
+    total_pendiente = db.query(func.coalesce(func.sum(Cuota.valor_pendiente), 0)).filter(
+        Cuota.prestamo_id == prestamo.id,
+        Cuota.pagada == False
+    ).scalar()
+    prestamo.deuda_restante = round(float(total_pendiente), 2)
+
+    if prestamo.deuda_restante == 0:
+        prestamo.pagado = True
+        prestamo.fecha_finalizacion = datetime.utcnow()
+    
+    # Registrar ingreso del día
+    ingreso = db.query(IngresoDia).filter(
+        IngresoDia.usuario_id == usuario_id,
+        IngresoDia.fecha == date.today()
+    ).first()
+    
+    if not ingreso:
+        ingreso = IngresoDia(usuario_id=usuario_id)
+        db.add(ingreso)
+    
+    ingreso.ingreso_cartulinas = ingreso.ingreso_cartulinas or 0.0
+    ingreso.ingreso_cuotas = ingreso.ingreso_cuotas or 0.0
+    ingreso.ingreso_cuotas += pago.cantidad_pagada
+    ingreso.total_ingresos = ingreso.ingreso_cuotas + ingreso.ingreso_cartulinas
+    
+    db.commit()
+    
+    return {
+        "status": "success",
+        "cuota_id": cuota.id,
+        "cantidad_pagada": pago.cantidad_pagada,
+        "cuota_pagada": cuota.pagada,
+        "prestamo_finalizado": prestamo.pagado,
+        "deuda_restante": prestamo.deuda_restante
+    }
+
+@router.post("/api/cobros/gestionar-cuota")
+def gestionar_cuota_cobros(cuota_id: int, accion: str, nuevo_porcentaje: float = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Permite a cualquier usuario (admin o trabajador) aplazar una cuota desde la pantalla de cobros.
+    """
+    usuario_id = current_user.id
+    cuota = db.query(Cuota).filter(Cuota.id == cuota_id).first()
+    if not cuota:
+        raise HTTPException(status_code=404, detail="Cuota no encontrada")
+    
+    prestamo = db.query(Prestamo).filter(Prestamo.id == cuota.prestamo_id).first()
+    if not prestamo:
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+    
+    cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id).first()
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    
+    # Verificar que el cliente pertenece a la cuenta del usuario
+    verificar_acceso_cliente(db, cliente, current_user)
+
+    dias_extra = {"semanal": 7, "quincenal": 15, "mensual": 30}.get(prestamo.frecuencia or "semanal", 7)
+    
+    if accion == "aplazar":
+        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
+        cuota.fecha_vencimiento = nueva_fecha
+        cuota.atrasada = False
+        db.commit()
+        return {"status": "success", "mensaje": f"Cuota aplazada {dias_extra} días hasta {nueva_fecha}"}
+    
+    if accion == "aplazar_con_interes":
+        if nuevo_porcentaje is None:
+            raise HTTPException(status_code=400, detail="Debe indicar el porcentaje")
+        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
+        cuota.fecha_vencimiento = nueva_fecha
+        aumento = cuota.valor_cuota * (nuevo_porcentaje / 100)
+        cuota.valor_cuota = round(cuota.valor_cuota + aumento, 2)
+        cuota.valor_pendiente = round(cuota.valor_pendiente + aumento, 2)
+        cuota.atrasada = False
+        prestamo.deuda_restante = round((prestamo.deuda_restante or 0.0) + aumento, 2)
+        prestamo.total_deuda = round((prestamo.total_deuda or 0.0) + aumento, 2)
+        db.commit()
+        return {"status": "success", "mensaje": f"Cuota aplazada {dias_extra} días con {nuevo_porcentaje}% de interés"}
+    
+    if accion == "pasar":
+        siguiente = db.query(Cuota).filter(
+            Cuota.prestamo_id == prestamo.id,
+            Cuota.numero_cuota > cuota.numero_cuota,
+            Cuota.pagada == False
+        ).order_by(Cuota.numero_cuota).first()
+        if not siguiente:
+            raise HTTPException(status_code=400, detail="No hay una siguiente cuota para pasar")
+        monto_a_pasar = cuota.valor_pendiente or cuota.valor_cuota
+        siguiente.valor_cuota = round(siguiente.valor_cuota + monto_a_pasar, 2)
+        siguiente.valor_pendiente = round(siguiente.valor_pendiente + monto_a_pasar, 2)
+        cuota.valor_pendiente = 0
+        cuota.valor_pagado = 0
+        cuota.pagada = True
+        total_pendiente = db.query(func.coalesce(func.sum(Cuota.valor_pendiente), 0)).filter(
+            Cuota.prestamo_id == prestamo.id, Cuota.pagada == False
+        ).scalar()
+        prestamo.deuda_restante = round(float(total_pendiente), 2)
+        if prestamo.deuda_restante == 0:
+            prestamo.pagado = True
+            prestamo.fecha_finalizacion = datetime.utcnow()
+        db.commit()
+        return {"status": "success", "mensaje": f"Cuota #{cuota.numero_cuota} pasada a la cuota #{siguiente.numero_cuota}"}
+    
+    raise HTTPException(status_code=400, detail="Acción no soportada")

@@ -1,1 +1,1 @@
-web: cd backend_cobros && uvicorn main:app --host 0.0.0.0 --port $PORT
+web: cd backend_cobros && alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT

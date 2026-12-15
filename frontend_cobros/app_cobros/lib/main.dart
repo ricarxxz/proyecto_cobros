@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'colors.dart';
 import 'app_styles.dart';
-import 'package:http/http.dart' as http;
+import 'api_client.dart';
+import 'theme.dart';
+import 'widgets.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'cierre_dia_service.dart';
@@ -53,26 +56,40 @@ double parseMonto(String text) {
   return double.tryParse(text.replaceAll('.', '')) ?? 0;
 }
 
-void main() => runApp(
-  MaterialApp(
-    home: LoginScreen(),
-    theme: ThemeData(
-      primarySwatch: Colors.blue,
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: Colors.black87,
-          textStyle: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          textStyle: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+bool _authRedirecting = false;
+
+void _handleUnauthorized() {
+  if (_authRedirecting) return;
+  _authRedirecting = true;
+  SessionGlobal.usuarioId = null;
+  SessionGlobal.nombreUsuario = null;
+  SessionGlobal.rol = null;
+  ApiSession.token = null;
+
+  final navigator = appNavigatorKey.currentState;
+  if (navigator == null) {
+    _authRedirecting = false;
+    return;
+  }
+
+  navigator.pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => const LoginScreen()),
+    (route) => false,
+  );
+}
+
+void main() {
+  ApiSession.onUnauthorized = _handleUnauthorized;
+  runApp(
+    MaterialApp(
+      navigatorKey: appNavigatorKey,
+      home: const LoginScreen(),
+      theme: AppTheme.light(),
+      debugShowCheckedModeBanner: false,
     ),
-    debugShowCheckedModeBanner: false,
-  ),
-);
+  );
+}
 
 // ============= SESIÓN GLOBAL =============
 class SessionGlobal {
@@ -87,6 +104,19 @@ String obtenerTextoVistaClientes(bool esAdmin, String diaSeleccionado) {
   }
   final dia = diaSeleccionado[0].toUpperCase() + diaSeleccionado.substring(1);
   return 'Clientes del día $dia';
+}
+
+String diaActualEspanol() {
+  const dias = {
+    DateTime.monday: 'lunes',
+    DateTime.tuesday: 'martes',
+    DateTime.wednesday: 'miércoles',
+    DateTime.thursday: 'jueves',
+    DateTime.friday: 'viernes',
+    DateTime.saturday: 'sábado',
+    DateTime.sunday: 'domingo',
+  };
+  return dias[DateTime.now().weekday] ?? 'lunes';
 }
 
 Future<bool> verificarBloqueo(BuildContext context, {String? mensaje}) async {
@@ -179,8 +209,8 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/auth/login'),
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/auth/login'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'email': email, 'password': password}),
       );
@@ -191,6 +221,8 @@ class _LoginScreenState extends State<LoginScreen> {
         SessionGlobal.usuarioId = data['usuario_id'];
         SessionGlobal.nombreUsuario = data['nombre'];
         SessionGlobal.rol = data['rol'];
+        ApiSession.token = data['access_token'];
+        _authRedirecting = false;
 
         if (!biometrico && _biometricAvailable) {
           await _preguntarGuardarBiometrico(email, password);
@@ -259,84 +291,348 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text("Login - Sistema de Cobros"),
-        backgroundColor: Colors.blueAccent,
+  Widget _circulo(double size, Color color) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+    );
+  }
+
+  Widget _feature(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: Colors.white, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.9),
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              const SizedBox(height: 30),
-              const Icon(Icons.security, size: 100, color: Colors.blue),
-              const SizedBox(height: 30),
-              TextField(
-                controller: _emailController,
-                decoration: const InputDecoration(
-                  labelText: "Email",
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.email),
-                ),
+    );
+  }
+
+  Widget _panelMarca(ColorScheme scheme) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [scheme.primary, const Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -70,
+            top: -40,
+            child: _circulo(280, Colors.white.withValues(alpha: 0.05)),
+          ),
+          Positioned(
+            left: -80,
+            bottom: 60,
+            child: _circulo(220, Colors.white.withValues(alpha: 0.04)),
+          ),
+          Positioned(
+            right: -10,
+            bottom: -40,
+            child: Text(
+              'SC',
+              style: TextStyle(
+                fontSize: 240,
+                fontWeight: FontWeight.w900,
+                height: 1,
+                color: Colors.white.withValues(alpha: 0.05),
               ),
-              const SizedBox(height: 15),
-              TextField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                decoration: InputDecoration(
-                  labelText: "Contraseña",
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.lock),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                    ),
-                    onPressed: () {
-                      setState(() => _obscurePassword = !_obscurePassword);
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 30),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _login,
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-                  child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text("Ingresar", style: TextStyle(fontSize: 16)),
-                ),
-              ),
-              if (_hasBiometricCredentials) ...[
-                const SizedBox(height: 20),
-                const Row(
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(56),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
                   children: [
-                    Expanded(child: Divider()),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('o', style: TextStyle(color: Colors.grey)),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
                     ),
-                    Expanded(child: Divider()),
+                    const SizedBox(width: 14),
+                    Text(
+                      'SISTEMA DE COBROS',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 11,
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 15),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton.icon(
-                    onPressed: _isLoading ? null : () => _login(biometrico: true),
-                    icon: const Icon(Icons.fingerprint),
-                    label: const Text("Huella digital", style: TextStyle(fontSize: 16)),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Cobra mejor,\ntrabaja más ligero.',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 40,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Tus clientes, préstamos y pagos en un solo lugar.',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.82),
+                        fontSize: 15,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+                Column(
+                  children: [
+                    _feature(Icons.people_alt_outlined, 'Clientes y rutas del día'),
+                    _feature(Icons.payments_outlined, 'Préstamos y cuotas claras'),
+                    _feature(Icons.insights_outlined, 'Resumen de cobros al instante'),
+                  ],
                 ),
               ],
-              const SizedBox(height: 15),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _encabezadoMovil(ColorScheme scheme) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        24,
+        MediaQuery.paddingOf(context).top + 24,
+        24,
+        34,
+      ),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [scheme.primary, const Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(40)),
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            right: -50,
+            top: -60,
+            child: _circulo(170, Colors.white.withValues(alpha: 0.07)),
+          ),
+          Positioned(
+            left: -40,
+            bottom: -70,
+            child: _circulo(140, Colors.white.withValues(alpha: 0.05)),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.account_balance_wallet_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'SISTEMA DE COBROS',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 10,
+                      letterSpacing: 2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 26),
+              const Text(
+                'Cobra mejor,\ntrabaja más ligero.',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 29,
+                  height: 1.12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tus clientes, préstamos y pagos en un solo lugar.',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.82),
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _formulario(ColorScheme scheme) {
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Inicia sesión',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Accede para continuar con tus cobros del día.',
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(
+              labelText: 'Email',
+              hintText: 'correo@ejemplo.com',
+              prefixIcon: Icon(Icons.email_outlined),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            onSubmitted: (_) {
+              if (!_isLoading) _login();
+            },
+            decoration: InputDecoration(
+              labelText: 'Contraseña',
+              prefixIcon: const Icon(Icons.lock_outline),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                onPressed: () => setState(
+                  () => _obscurePassword = !_obscurePassword,
+                ),
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const RecuperarPasswordScreen(),
+                  ),
+                );
+              },
+              child: Text(
+                'Olvidé mi contraseña',
+                style: TextStyle(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          ElevatedButton(
+            onPressed: _isLoading ? null : _login,
+            child: _isLoading
+                ? SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: scheme.onPrimary,
+                    ),
+                  )
+                : const Text('Ingresar'),
+          ),
+          if (_hasBiometricCredentials) ...[
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    'o',
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                const Expanded(child: Divider()),
+              ],
+            ),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              onPressed: _isLoading ? null : () => _login(biometrico: true),
+              icon: const Icon(Icons.fingerprint),
+              label: const Text('Usar huella digital'),
+            ),
+          ],
+          const SizedBox(height: 22),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '¿No tienes cuenta?',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
               TextButton(
                 onPressed: () {
                   Navigator.push(
@@ -346,36 +642,411 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   );
                 },
-                child: const Text("¿No tienes cuenta? Regístrate"),
-              ),
-              TextButton(
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('¿Olvidaste tu contraseña?'),
-                      content: const Text(
-                        'Solicita al desarrollador que restablezca tu contraseña.\n\n'
-                        'Él puede cambiarla desde el panel de desarrollador.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Aceptar'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                child: const Text(
-                  'Olvidé mi contraseña',
-                  style: TextStyle(color: Colors.grey),
-                ),
+                child: const Text('Regístrate'),
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final ancho = constraints.maxWidth >= 900;
+          if (ancho) {
+            return Row(
+              children: [
+                Expanded(flex: 5, child: _panelMarca(scheme)),
+                Expanded(
+                  flex: 4,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 56,
+                        vertical: 40,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        child: _formulario(scheme),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _encabezadoMovil(scheme),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+                  child: _formulario(scheme),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ============= RECUPERACIÓN DE CONTRASEÑA =============
+class RecuperarPasswordScreen extends StatefulWidget {
+  const RecuperarPasswordScreen({super.key});
+
+  @override
+  State<RecuperarPasswordScreen> createState() =>
+      _RecuperarPasswordScreenState();
+}
+
+class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
+  final _emailController = TextEditingController();
+  final _codigoController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _password2Controller = TextEditingController();
+  int _paso = 0;
+  bool _enviando = false;
+  bool _isLoading = false;
+  bool _obscure = true;
+  String _email = '';
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _codigoController.dispose();
+    _passwordController.dispose();
+    _password2Controller.dispose();
+    super.dispose();
+  }
+
+  void _mostrar(String mensaje, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(mensaje),
+        backgroundColor: error ? Colors.red.shade700 : null,
+      ),
+    );
+  }
+
+  String _detalleError(dynamic body, String porDefecto) {
+    try {
+      final data = jsonDecode(body);
+      final detail = data['detail'];
+      if (detail is String) return detail;
+      if (detail is List && detail.isNotEmpty) {
+        return detail.map((e) => e['msg']).join(' | ');
+      }
+    } catch (_) {}
+    return porDefecto;
+  }
+
+  Future<void> _enviarCodigo() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      _mostrar('Ingresa un correo válido', error: true);
+      return;
+    }
+
+    setState(() => _enviando = true);
+    try {
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/auth/forgot-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        setState(() {
+          _email = email;
+          _paso = 1;
+        });
+        _mostrar('Si el correo está registrado, recibirás un código.');
+      } else {
+        _mostrar(
+          _detalleError(response.body, 'No se pudo enviar el código'),
+          error: true,
+        );
+      }
+    } catch (e) {
+      _mostrar('Error de conexión: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  Future<void> _cambiarPassword() async {
+    final codigo = _codigoController.text.trim();
+    final password = _passwordController.text;
+
+    if (codigo.length != 6) {
+      _mostrar('El código debe tener 6 dígitos', error: true);
+      return;
+    }
+    if (password.isEmpty) {
+      _mostrar('Ingresa la nueva contraseña', error: true);
+      return;
+    }
+    if (password.length > 72) {
+      _mostrar(
+        'La contraseña no puede tener más de 72 caracteres.',
+        error: true,
+      );
+      return;
+    }
+    if (password != _password2Controller.text) {
+      _mostrar('Las contraseñas no coinciden', error: true);
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/auth/reset-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': _email.isNotEmpty ? _email : _emailController.text.trim(),
+          'codigo': codigo,
+          'nueva_password': password,
+        }),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        await showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(
+              Icons.check_circle_outline,
+              color: Colors.green,
+              size: 40,
+            ),
+            title: const Text('Contraseña actualizada'),
+            content: const Text(
+              'Ya puedes iniciar sesión con tu nueva contraseña.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Aceptar'),
+              ),
+            ],
+          ),
+        );
+        if (mounted) Navigator.pop(context);
+      } else {
+        _mostrar(
+          _detalleError(response.body, 'Código inválido o vencido'),
+          error: true,
+        );
+      }
+    } catch (e) {
+      _mostrar('Error de conexión: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Recuperar contraseña')),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Icon(
+                    Icons.lock_reset_rounded,
+                    size: 56,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _paso == 0
+                        ? '¿Olvidaste tu contraseña?'
+                        : 'Revisa tu correo',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _paso == 0
+                        ? 'Escribe tu correo y te enviaremos un código de 6 dígitos.'
+                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: _paso == 0
+                          ? _buildPasoEmail()
+                          : _buildPasoReset(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPasoEmail() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) {
+            if (!_enviando) _enviarCodigo();
+          },
+          decoration: const InputDecoration(
+            labelText: 'Correo electrónico',
+            hintText: 'correo@ejemplo.com',
+            prefixIcon: Icon(Icons.email_outlined),
+          ),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 50,
+          child: FilledButton.icon(
+            onPressed: _enviando ? null : _enviarCodigo,
+            icon: _enviando
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.send_outlined),
+            label: Text(_enviando ? 'Enviando...' : 'Enviar código'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPasoReset() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _codigoController,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 8,
+          ),
+          decoration: const InputDecoration(
+            labelText: 'Código de 6 dígitos',
+            counterText: '',
+            prefixIcon: Icon(Icons.pin_outlined),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _passwordController,
+          obscureText: _obscure,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: 'Nueva contraseña',
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _password2Controller,
+          obscureText: _obscure,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) {
+            if (!_isLoading) _cambiarPassword();
+          },
+          decoration: const InputDecoration(
+            labelText: 'Confirmar contraseña',
+            prefixIcon: Icon(Icons.lock_reset_outlined),
+          ),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 50,
+          child: FilledButton.icon(
+            onPressed: _isLoading ? null : _cambiarPassword,
+            icon: _isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.check_circle_outline),
+            label: Text(
+              _isLoading ? 'Procesando...' : 'Cambiar contraseña',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            TextButton(
+              onPressed: _enviando ? null : _enviarCodigo,
+              child: const Text('Reenviar código'),
+            ),
+            TextButton(
+              onPressed: _isLoading
+                  ? null
+                  : () => setState(() {
+                        _paso = 0;
+                        _codigoController.clear();
+                        _passwordController.clear();
+                        _password2Controller.clear();
+                      }),
+              child: const Text('Usar otro correo'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -416,8 +1087,8 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/auth/registro'),
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/auth/registro'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'nombres': _nombreController.text,
@@ -486,7 +1157,6 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
                 controller: _nombreController,
                 decoration: const InputDecoration(
                   labelText: "Nombre Completo",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person),
                 ),
               ),
@@ -495,7 +1165,6 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
                 controller: _emailController,
                 decoration: const InputDecoration(
                   labelText: "Email",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.email),
                 ),
               ),
@@ -505,7 +1174,6 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
                 obscureText: true,
                 decoration: const InputDecoration(
                   labelText: "Contraseña",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.lock),
                 ),
               ),
@@ -516,7 +1184,6 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: "Mensaje para el desarrollador (opcional)",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.message),
                 ),
               ),
@@ -555,7 +1222,7 @@ class MenuPrincipal extends StatefulWidget {
 }
 
 class _MenuPrincipalState extends State<MenuPrincipal> {
-  String _diaSeleccionado = 'lunes';
+  String _diaSeleccionado = diaActualEspanol();
   List<dynamic> _clientes = [];
   List<dynamic> _alertasCuotas = [];
   bool _cargandoClientes = false;
@@ -569,8 +1236,11 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   Timer? _debounce;
 
   // Filters (admin)
-  String? _filtroDia;
+  String? _filtroDia = diaActualEspanol();
   String? _filtroFrecuencia;
+
+  // Bottom navigation
+  int _tabIndex = 0;
 
   final List<String> _diasSemana = [
     'lunes',
@@ -630,7 +1300,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
       String url;
       if (_esAdmin) {
         url =
-            'https://proyecto-cobros.onrender.com/api/admin/listar-clientes?admin_id=$uid';
+            '$apiBaseUrl/api/admin/listar-clientes?admin_id=$uid';
         if (_filtroDia != null) {
           url += '&dia=$_filtroDia';
         }
@@ -639,9 +1309,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
         }
       } else {
         url =
-            'https://proyecto-cobros.onrender.com/api/clientes/dia/$_diaSeleccionado?usuario_id=$uid';
+            '$apiBaseUrl/api/clientes/dia/$_diaSeleccionado?usuario_id=$uid';
       }
-      final response = await http.get(Uri.parse(url));
+      final response = await apiGet(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         setState(() {
           _clientes = jsonDecode(response.body);
@@ -671,8 +1341,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
       'orden': entry.key,
     }).toList();
     try {
-      await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/admin/reordenar-clientes?admin_id=${SessionGlobal.usuarioId}'),
+      await apiPost(
+        Uri.parse('$apiBaseUrl/api/admin/reordenar-clientes?admin_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'ordenes': ordenes}),
       );
@@ -683,8 +1353,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   Future<void> _cargarDevUsuarios() async {
     setState(() => _isLoadingDev = true);
     try {
-      final response = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/listar-usuarios?usuario_id=${SessionGlobal.usuarioId}',
+      final response = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/listar-usuarios?usuario_id=${SessionGlobal.usuarioId}',
       ));
       if (response.statusCode == 200) {
         final admins = jsonDecode(response.body) as List;
@@ -701,8 +1371,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
 
   Future<void> _cargarDevSolicitudes() async {
     try {
-      final response = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/solicitudes?usuario_id=${SessionGlobal.usuarioId}',
+      final response = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/solicitudes?usuario_id=${SessionGlobal.usuarioId}',
       ));
       if (response.statusCode == 200) {
         setState(() => _solicitudes = jsonDecode(response.body) as List);
@@ -712,8 +1382,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
 
   Future<void> _procesarSolicitudDev(int solicitudId, String accion) async {
     try {
-      final response = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/aprobar-solicitud?usuario_id=${SessionGlobal.usuarioId}'),
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/aprobar-solicitud?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'solicitud_id': solicitudId, 'accion': accion}),
       );
@@ -737,8 +1407,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     admin['_loadingDias'] = true;
     setState(() {});
     try {
-      final response = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}&admin_id=${admin['id']}',
+      final response = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}&admin_id=${admin['id']}',
       ));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -755,8 +1425,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     admin['_dias'] = updated;
     setState(() {});
     try {
-      await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}'),
+      await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'admin_id': admin['id'], 'dias': updated}),
       );
@@ -764,15 +1434,15 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   }
 
   Future<void> _desactivar(int userId, String nombre) async {
-    await http.post(Uri.parse(
-      'https://proyecto-cobros.onrender.com/api/desarrollador/desactivar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+    await apiPost(Uri.parse(
+      '$apiBaseUrl/api/desarrollador/desactivar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
     ));
     _cargarDevUsuarios();
   }
 
   Future<void> _activar(int userId, String nombre) async {
-    await http.post(Uri.parse(
-      'https://proyecto-cobros.onrender.com/api/desarrollador/activar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+    await apiPost(Uri.parse(
+      '$apiBaseUrl/api/desarrollador/activar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
     ));
     _cargarDevUsuarios();
   }
@@ -790,8 +1460,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
       ),
     );
     if (ok == true) {
-      await http.post(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/eliminar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+      await apiPost(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/eliminar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
       ));
       _cargarDevUsuarios();
     }
@@ -860,7 +1530,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
         title: Text('Cambiar email de $nombre'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(labelText: 'Nuevo email', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Nuevo email'),
           keyboardType: TextInputType.emailAddress,
         ),
         actions: [
@@ -871,8 +1541,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     );
     if (nuevoEmail == null || nuevoEmail.isEmpty) return;
     try {
-      final resp = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/cambiar-email?usuario_id=${SessionGlobal.usuarioId}'),
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/cambiar-email?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'target_id': userId, 'nuevo_email': nuevoEmail}),
       );
@@ -895,7 +1565,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
         content: TextField(
           controller: controller,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'Nueva contraseña', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Nueva contraseña'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
@@ -905,8 +1575,8 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     );
     if (nuevaPass == null || nuevaPass.isEmpty) return;
     try {
-      final resp = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/cambiar-contrasena?usuario_id=${SessionGlobal.usuarioId}'),
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/cambiar-contrasena?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'target_id': userId, 'nueva_contrasena': nuevaPass}),
       );
@@ -923,9 +1593,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     if (!mounted) return;
     setState(() => _cargandoAlertas = true);
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/alertas-cuotas-vencidas?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/alertas-cuotas-vencidas?admin_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200 && mounted) {
@@ -957,9 +1627,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     String? frecuencia,
   }) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/gestionar-cuota-vencida?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/gestionar-cuota-vencida?admin_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -1005,7 +1675,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                 value: frecuencia,
                 decoration: const InputDecoration(
                   labelText: 'Frecuencia',
-                  border: OutlineInputBorder(),
                 ),
                 items: const [
                   DropdownMenuItem(value: 'semanal', child: Text('Semanal (7 días)')),
@@ -1058,10 +1727,10 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
       final uid = SessionGlobal.usuarioId;
       final esNumero = RegExp(r'^\d+$').hasMatch(texto);
       final url = esNumero
-          ? 'https://proyecto-cobros.onrender.com/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
-          : 'https://proyecto-cobros.onrender.com/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
+          ? '$apiBaseUrl/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
+          : '$apiBaseUrl/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
 
-      final response = await http.get(Uri.parse(url));
+      final response = await apiGet(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         setState(() => _sugerencias = jsonDecode(response.body) as List);
       } else if (mounted) {
@@ -1139,9 +1808,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
 
   Future<void> _gestionarCuotaDesdeDialog(int cuotaId, String accion, double? porcentaje, dynamic cliente) async {
     try {
-      String url = 'https://proyecto-cobros.onrender.com/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=$accion&usuario_id=${SessionGlobal.usuarioId}';
+      String url = '$apiBaseUrl/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=$accion&usuario_id=${SessionGlobal.usuarioId}';
       if (porcentaje != null) url += '&nuevo_porcentaje=$porcentaje';
-      final response = await http.post(Uri.parse(url));
+      final response = await apiPost(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1164,7 +1833,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
         content: TextField(
           controller: porcentajeController,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Porcentaje de interés', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Porcentaje de interés'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -1184,9 +1853,9 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
 
   Future<void> _mostrarInfoCliente(dynamic cliente) async {
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/reportes/cliente/${cliente['id']}',
+          '$apiBaseUrl/api/reportes/cliente/${cliente['id']}',
         ),
       );
       if (response.statusCode != 200 || !mounted) return;
@@ -1303,6 +1972,32 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     }
   }
 
+  Widget _buildVencidasTab() {
+    if (_cargandoAlertas) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return RefreshIndicator(
+      onRefresh: _cargarAlertasCuotasVencidas,
+      child: _alertasCuotas.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                EmptyState(
+                  icon: Icons.task_alt,
+                  title: 'Sin cuotas vencidas',
+                  message:
+                      'Aquí aparecerán las cuotas atrasadas para rodarlas o aplicarles interés.',
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [_buildAlertasCuotasSection()],
+            ),
+    );
+  }
+
   Widget _buildAlertasCuotasSection() {
     if (!_esAdmin) {
       return const SizedBox.shrink();
@@ -1357,7 +2052,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                                 keyboardType: TextInputType.number,
                                 decoration: const InputDecoration(
                                   labelText: 'Porcentaje',
-                                  border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
                               ),
@@ -1372,7 +2066,22 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                             ElevatedButton.icon(
                               onPressed: () =>
                                   _mostrarDialogoRodarCuota(alerta['cuota_id']),
-                              icon: const Icon(Icons.date_range),
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: const Icon(Icons.date_range, size: 16),
                               label: const Text('Rodar cuota'),
                             ),
                             ElevatedButton.icon(
@@ -1383,7 +2092,22 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                                   controller.text,
                                 ),
                               ),
-                              icon: const Icon(Icons.percent),
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: const Icon(Icons.percent, size: 16),
                               label: const Text('Aplicar interés'),
                             ),
                           ],
@@ -1547,8 +2271,64 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
           );
   }
 
+  Widget _filtroPill<T>({
+    required T value,
+    required IconData icon,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.only(left: 12, right: 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.7),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<T>(
+                value: value,
+                isExpanded: true,
+                isDense: true,
+                borderRadius: BorderRadius.circular(16),
+                icon: Icon(
+                  Icons.expand_more_rounded,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+                items: items,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: Text("Bienvenido, " + (SessionGlobal.nombreUsuario ?? '')),
@@ -1561,13 +2341,15 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Actualizar',
             onPressed: () {
-              SessionGlobal.usuarioId = null;
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-              );
+              if (_esDesarrollador) {
+                _cargarDevUsuarios();
+              } else {
+                _cargarClientesPorDia();
+                if (_esAdmin) _cargarAlertasCuotasVencidas();
+              }
             },
           ),
         ],
@@ -1577,7 +2359,16 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
           padding: EdgeInsets.zero,
           children: [
             DrawerHeader(
-              decoration: BoxDecoration(color: Colors.blueAccent),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Theme.of(context).colorScheme.primary,
+                    Theme.of(context).colorScheme.primary.withValues(alpha: 0.78),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1764,55 +2555,132 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                   );
                 },
               ),
+            const Divider(),
+            ListTile(
+              leading: Icon(Icons.logout, color: Colors.red.shade600),
+              title: Text(
+                'Cerrar sesión',
+                style: TextStyle(
+                  color: Colors.red.shade600,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                SessionGlobal.usuarioId = null;
+                ApiSession.token = null;
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                );
+              },
+            ),
           ],
         ),
       ),
       body: _esDesarrollador
           ? _buildDevPanel()
-          : Column(
+          : _tabIndex == 1
+              ? const RegistroCobrosScreen(embedded: true)
+              : _tabIndex == 2
+                  ? (_esAdmin
+                      ? _buildVencidasTab()
+                      : const ResumenDiaScreen(embedded: true))
+                  : _tabIndex == 3
+                      ? const ResumenDiaScreen(embedded: true)
+                      : Column(
         children: [
           // Search bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: TextField(
-              controller: _busquedaController,
-              decoration: InputDecoration(
-                hintText: 'Buscar cliente (nombre o cédula)',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: 0.06),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: TextField(
+                controller: _busquedaController,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Buscar cliente por nombre o cédula',
+                  hintStyle: TextStyle(
+                    fontSize: 14,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+                  ),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    color: scheme.primary,
+                  ),
+                  suffixIcon: _buscando
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.transparent,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide(
+                      color: scheme.primary.withValues(alpha: 0.55),
+                      width: 1.4,
+                    ),
+                  ),
                 ),
-                suffixIcon: _buscando
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 20, height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : null,
               ),
             ),
           ),
           // Suggestions
           if (_sugerencias.isNotEmpty)
             Container(
-              margin: const EdgeInsets.symmetric(horizontal: 12),
-              constraints: const BoxConstraints(maxHeight: 180),
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              constraints: const BoxConstraints(maxHeight: 200),
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(4),
                 color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-              child: ListView.builder(
+              child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _sugerencias.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, i) {
                   final c = _sugerencias[i];
                   return ListTile(
-                    dense: true,
+                    leading: InitialsAvatar(name: c['nombres'] ?? ''),
                     title: Text(c['nombres'] ?? ''),
-                    subtitle: Text('${c['cedula']} | ${c['dia_cobro'] ?? ''}'),
+                    subtitle: Text('${c['cedula']} · ${c['dia_cobro'] ?? ''}'),
+                    trailing: const Icon(Icons.chevron_right),
                     onTap: () {
                       setState(() {
                         _busquedaController.clear();
@@ -1826,26 +2694,28 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
             ),
           // Filters
           if (_esAdmin) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<String?>(
+                    child: _filtroPill<String?>(
                       value: _filtroDia,
-                      decoration: const InputDecoration(
-                        labelText: 'Día',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      ),
+                      icon: Icons.calendar_today_rounded,
                       items: [
-                        const DropdownMenuItem(value: null, child: Text('Todos')),
-                        ..._diasSemana.map((dia) => DropdownMenuItem(
-                          value: dia,
-                          child: Text(dia[0].toUpperCase() + dia.substring(1)),
-                        )),
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('Todos'),
+                        ),
+                        ..._diasSemana.map(
+                          (dia) => DropdownMenuItem(
+                            value: dia,
+                            child: Text(
+                              dia[0].toUpperCase() + dia.substring(1),
+                            ),
+                          ),
+                        ),
                       ],
                       onChanged: (v) {
                         setState(() => _filtroDia = v);
@@ -1855,19 +2725,23 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: DropdownButtonFormField<String?>(
+                    child: _filtroPill<String?>(
                       value: _filtroFrecuencia,
-                      decoration: const InputDecoration(
-                        labelText: 'Frecuencia',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      ),
+                      icon: Icons.repeat_rounded,
                       items: const [
                         DropdownMenuItem(value: null, child: Text('Todas')),
-                        DropdownMenuItem(value: 'semanal', child: Text('Semanal')),
-                        DropdownMenuItem(value: 'quincenal', child: Text('Quincenal')),
-                        DropdownMenuItem(value: 'mensual', child: Text('Mensual')),
+                        DropdownMenuItem(
+                          value: 'semanal',
+                          child: Text('Semanal'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'quincenal',
+                          child: Text('Quincenal'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'mensual',
+                          child: Text('Mensual'),
+                        ),
                       ],
                       onChanged: (v) {
                         setState(() => _filtroFrecuencia = v);
@@ -1879,25 +2753,24 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           // Worker day selector
           if (!_esAdmin)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: DropdownButtonFormField<String>(
+              child: _filtroPill<String?>(
                 value: _diaSeleccionado,
-                decoration: const InputDecoration(
-                  labelText: 'Día',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                ),
-                items: _diasSemana.map((dia) => DropdownMenuItem(
-                  value: dia,
-                  child: Text(dia[0].toUpperCase() + dia.substring(1)),
-                )).toList(),
+                icon: Icons.calendar_today_rounded,
+                items: _diasSemana
+                    .map(
+                      (dia) => DropdownMenuItem<String?>(
+                        value: dia,
+                        child: Text(dia[0].toUpperCase() + dia.substring(1)),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (v) {
-                  setState(() => _diaSeleccionado = v ?? 'lunes');
+                  setState(() => _diaSeleccionado = v ?? diaActualEspanol());
                   _cargarClientesPorDia();
                 },
               ),
@@ -1909,17 +2782,17 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                 : _clientes.isEmpty
                     ? ListView(
                         children: [
-                          Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 40),
-                              child: Text(
-                                _esAdmin
-                                    ? 'No hay clientes registrados'
-                                    : 'No hay clientes para este día',
-                              ),
-                            ),
+                          EmptyState(
+                            icon: Icons.people_outline,
+                            title: _esAdmin
+                                ? (_filtroDia == null
+                                    ? 'Aún no hay clientes'
+                                    : 'Sin clientes para este día')
+                                : 'Sin clientes para este día',
+                            message: _esAdmin
+                                ? 'Cambia el filtro de día o registra un cliente desde el menú lateral.'
+                                : 'Elige otro día en el selector para ver tus cobros.',
                           ),
-                          _buildAlertasCuotasSection(),
                         ],
                       )
                     : Column(
@@ -1941,39 +2814,135 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                                 final cliente = entry.value;
                                 return Card(
                                   key: ValueKey(cliente['id']),
-                                  child: ListTile(
-                                    leading: ReorderableDragStartListener(
-                                      index: i,
-                                      child: Icon(
-                                        Icons.drag_handle,
-                                        color: Colors.grey.shade400,
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(18),
+                                    onTap: () => _mostrarInfoCliente(cliente),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(8, 10, 12, 10),
+                                      child: Row(
+                                        children: [
+                                          ReorderableDragStartListener(
+                                            index: i,
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                              child: Icon(
+                                                Icons.drag_indicator,
+                                                color: Colors.grey.shade400,
+                                              ),
+                                            ),
+                                          ),
+                                          InitialsAvatar(
+                                            name: cliente['nombres'] ?? '',
+                                            radius: 20,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        '${i + 1}. ${cliente['nombres'] ?? ''}',
+                                                        style: const TextStyle(
+                                                          fontWeight: FontWeight.w600,
+                                                          fontSize: 15,
+                                                        ),
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ),
+                                                    if (cliente['deuda_total'] != null)
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 3,
+                                                        ),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.red.shade50,
+                                                          borderRadius: BorderRadius.circular(8),
+                                                        ),
+                                                        child: Text(
+                                                          formatearDinero(cliente['deuda_total']),
+                                                          style: TextStyle(
+                                                            color: Colors.red.shade700,
+                                                            fontWeight: FontWeight.w700,
+                                                            fontSize: 12,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 5),
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 4,
+                                                  children: [
+                                                    MetaChip(
+                                                      icon: Icons.badge_outlined,
+                                                      label: '${cliente['cedula'] ?? ''}',
+                                                    ),
+                                                    MetaChip(
+                                                      icon: Icons.phone_outlined,
+                                                      label: '${cliente['telefono'] ?? ''}',
+                                                    ),
+                                                    MetaChip(
+                                                      icon: Icons.event_outlined,
+                                                      label: '${cliente['dia_cobro'] ?? _diaSeleccionado}',
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const Icon(Icons.chevron_right),
+                                        ],
                                       ),
                                     ),
-                                    title: Text('${i + 1}. ${cliente['nombres'] ?? ''}'),
-                                    subtitle: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Cédula: ${cliente['cedula']} | Tel: ${cliente['telefono']} | Día: ${cliente['dia_cobro'] ?? _diaSeleccionado}'),
-                                        if (cliente['deuda_total'] != null)
-                                          Text(
-                                            'Deuda: ${formatearDinero(cliente['deuda_total'])}',
-                                            style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.bold, fontSize: 13),
-                                          ),
-                                      ],
-                                    ),
-                                    trailing: const Icon(Icons.chevron_right),
-                                    onTap: () => _mostrarInfoCliente(cliente),
                                   ),
                                 );
                               }).toList(),
                             ),
                           ),
-                          _buildAlertasCuotasSection(),
                         ],
                       ),
           ),
         ],
       ),
+      bottomNavigationBar: _esDesarrollador
+          ? null
+          : NavigationBar(
+              selectedIndex: _tabIndex,
+              onDestinationSelected: (index) {
+                setState(() => _tabIndex = index);
+                if (index == 0) _cargarClientesPorDia();
+                if (index == 2 && _esAdmin) _cargarAlertasCuotasVencidas();
+              },
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.people_outline),
+                  selectedIcon: Icon(Icons.people),
+                  label: 'Clientes',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.point_of_sale_outlined),
+                  selectedIcon: Icon(Icons.point_of_sale),
+                  label: 'Cobros',
+                ),
+                if (_esAdmin)
+                  const NavigationDestination(
+                    icon: Icon(Icons.warning_amber_outlined),
+                    selectedIcon: Icon(Icons.warning_amber_rounded),
+                    label: 'Vencidas',
+                  ),
+                const NavigationDestination(
+                  icon: Icon(Icons.insights_outlined),
+                  selectedIcon: Icon(Icons.insights),
+                  label: 'Resumen',
+                ),
+              ],
+            ),
     );
   }
 }
@@ -2015,9 +2984,9 @@ class _RegistroTrabajadorScreenState extends State<RegistroTrabajadorScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/registrar-trabajador?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/registrar-trabajador?admin_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -2079,7 +3048,6 @@ class _RegistroTrabajadorScreenState extends State<RegistroTrabajadorScreen> {
                 controller: _nombreController,
                 decoration: const InputDecoration(
                   labelText: "Nombre Completo",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person),
                 ),
               ),
@@ -2088,7 +3056,6 @@ class _RegistroTrabajadorScreenState extends State<RegistroTrabajadorScreen> {
                 controller: _emailController,
                 decoration: const InputDecoration(
                   labelText: "Email",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.email),
                 ),
               ),
@@ -2098,7 +3065,6 @@ class _RegistroTrabajadorScreenState extends State<RegistroTrabajadorScreen> {
                 obscureText: true,
                 decoration: const InputDecoration(
                   labelText: "Contraseña",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.lock),
                 ),
               ),
@@ -2158,14 +3124,14 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
   Future<void> _cargarDatos() async {
     setState(() => _cargando = true);
     try {
-      final resTrabajadores = await http.get(
+      final resTrabajadores = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/listar-trabajadores?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/listar-trabajadores?admin_id=${SessionGlobal.usuarioId}',
         ),
       );
-      final resAsignaciones = await http.get(
+      final resAsignaciones = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/listar-asignaciones?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/listar-asignaciones?admin_id=${SessionGlobal.usuarioId}',
         ),
       );
 
@@ -2194,9 +3160,9 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
     }
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/asignar-trabajador-dia?admin_id=${SessionGlobal.usuarioId}&trabajador_id=$_trabajadorSeleccionado&dia=$_diaSeleccionado',
+          '$apiBaseUrl/api/admin/asignar-trabajador-dia?admin_id=${SessionGlobal.usuarioId}&trabajador_id=$_trabajadorSeleccionado&dia=$_diaSeleccionado',
         ),
       );
 
@@ -2223,9 +3189,9 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
       final asignacion = _asignaciones.firstWhere(
         (a) => a['id'] == asignacionId,
       );
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/desasignar-trabajador-dia?admin_id=${SessionGlobal.usuarioId}&trabajador_id=${asignacion['trabajador_id']}&dia=${asignacion['dia']}',
+          '$apiBaseUrl/api/admin/desasignar-trabajador-dia?admin_id=${SessionGlobal.usuarioId}&trabajador_id=${asignacion['trabajador_id']}&dia=${asignacion['dia']}',
         ),
       );
       if (response.statusCode == 200) {
@@ -2272,7 +3238,6 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
                     DropdownButtonFormField<int>(
                       decoration: const InputDecoration(
                         labelText: 'Trabajador',
-                        border: OutlineInputBorder(),
                       ),
                       items: _trabajadores
                           .map<DropdownMenuItem<int>>(
@@ -2290,7 +3255,6 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
                     DropdownButtonFormField<String>(
                       decoration: const InputDecoration(
                         labelText: 'Día',
-                        border: OutlineInputBorder(),
                       ),
                       items: _diasSemana
                           .map(
@@ -2383,9 +3347,9 @@ class _GestionTrabajadoresScreenState extends State<GestionTrabajadoresScreen> {
   Future<void> _cargarTrabajadores() async {
     setState(() => _cargando = true);
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/listar-trabajadores?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/listar-trabajadores?admin_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200) {
@@ -2426,9 +3390,9 @@ class _GestionTrabajadoresScreenState extends State<GestionTrabajadoresScreen> {
     if (confirm != true) return;
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/eliminar-trabajador?admin_id=${SessionGlobal.usuarioId}&trabajador_id=${trabajador['id']}',
+          '$apiBaseUrl/api/admin/eliminar-trabajador?admin_id=${SessionGlobal.usuarioId}&trabajador_id=${trabajador['id']}',
         ),
       );
       if (response.statusCode == 200) {
@@ -2512,9 +3476,9 @@ class _GestionTrabajadoresScreenState extends State<GestionTrabajadoresScreen> {
     bool activo,
   ) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/editar-trabajador?admin_id=${SessionGlobal.usuarioId}&trabajador_id=$id',
+          '$apiBaseUrl/api/admin/editar-trabajador?admin_id=${SessionGlobal.usuarioId}&trabajador_id=$id',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'nombres': nombre, 'email': email, 'activo': activo}),
@@ -2656,9 +3620,9 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
   Future<void> _cargarClientes() async {
     setState(() => _cargando = true);
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/listar-clientes?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/listar-clientes?admin_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200) {
@@ -2675,9 +3639,9 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
 
   Future<void> _eliminarCliente(int id) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/eliminar-cliente?admin_id=${SessionGlobal.usuarioId}&cliente_id=$id',
+          '$apiBaseUrl/api/admin/eliminar-cliente?admin_id=${SessionGlobal.usuarioId}&cliente_id=$id',
         ),
       );
       if (response.statusCode == 200) {
@@ -2704,9 +3668,9 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
     Map<String, dynamic> cliente,
   ) async {
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/reportes/cliente/${cliente['id']}',
+          '$apiBaseUrl/api/reportes/cliente/${cliente['id']}',
         ),
       );
 
@@ -2938,9 +3902,9 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
 
   Future<void> _aplicarInteresCuota(int cuotaId, double monto) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/agregar-interes-mora?admin_id=${SessionGlobal.usuarioId}&cuota_id=$cuotaId&monto_interes=$monto',
+          '$apiBaseUrl/api/admin/agregar-interes-mora?admin_id=${SessionGlobal.usuarioId}&cuota_id=$cuotaId&monto_interes=$monto',
         ),
       );
 
@@ -3043,9 +4007,9 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
     String diaCobro,
   ) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/editar-cliente?admin_id=${SessionGlobal.usuarioId}&cliente_id=$id',
+          '$apiBaseUrl/api/admin/editar-cliente?admin_id=${SessionGlobal.usuarioId}&cliente_id=$id',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -3081,13 +4045,20 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
       ),
       body: _cargando
           ? const Center(child: CircularProgressIndicator())
-          : ListView.builder(
-              itemCount: _clientes.length,
-              itemBuilder: (context, index) {
-                final cliente = _clientes[index];
-                return Card(
-                  child: ListTile(
-                    title: Text(cliente['nombres'] ?? ''),
+          : _clientes.isEmpty
+              ? const EmptyState(
+                  icon: Icons.people_outline,
+                  title: 'Sin clientes',
+                  message: 'No hay clientes registrados todavía.',
+                )
+              : ListView.builder(
+                  itemCount: _clientes.length,
+                  itemBuilder: (context, index) {
+                    final cliente = _clientes[index];
+                    return Card(
+                      child: ListTile(
+                        leading: InitialsAvatar(name: cliente['nombres'] ?? ''),
+                        title: Text(cliente['nombres'] ?? ''),
                     subtitle: Text(
                       'Día: ${cliente['dia_cobro'] ?? ''} | Tel: ${cliente['telefono'] ?? ''}',
                     ),
@@ -3193,8 +4164,8 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
     bool disponible = true;
     List<String> diasBloqueados = [];
     try {
-      final resp = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
+      final resp = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
       ));
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
@@ -3245,9 +4216,9 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/clientes/registrar-con-prestamo?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/clientes/registrar-con-prestamo?admin_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -3327,7 +4298,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 controller: _nombresController,
                 decoration: const InputDecoration(
                   labelText: "Nombres y Apellidos",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person),
                 ),
               ),
@@ -3337,7 +4307,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "Cédula",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.badge),
                 ),
               ),
@@ -3347,7 +4316,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
                   labelText: "Teléfono",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.phone),
                 ),
               ),
@@ -3356,7 +4324,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 value: _diaCobro,
                 decoration: const InputDecoration(
                   labelText: "Día de cobro",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.calendar_today),
                 ),
                 items: _diasDisponibles
@@ -3418,7 +4385,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 onChanged: (_) => _onMontoChanged(_montoController),
                 decoration: const InputDecoration(
                   labelText: "Monto a prestar",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.attach_money),
                 ),
               ),
@@ -3428,7 +4394,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "Número de cuotas",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.numbers),
                 ),
               ),
@@ -3437,7 +4402,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                 value: _frecuencia,
                 decoration: const InputDecoration(
                   labelText: "Frecuencia",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.schedule),
                 ),
                 items: ['semanal', 'quincenal', 'mensual']
@@ -3548,8 +4512,8 @@ class _RegistroClienteAnteriorScreenState
 
   Future<void> _verificarDia() async {
     try {
-      final resp = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
+      final resp = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
       ));
       if (resp.statusCode == 200 && mounted) {
         final data = jsonDecode(resp.body);
@@ -3657,9 +4621,9 @@ class _RegistroClienteAnteriorScreenState
           'fecha_pago': c.fechaPago!.toIso8601String().split('T')[0],
       }).toList();
 
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/registrar-cliente-anterior?admin_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/admin/registrar-cliente-anterior?admin_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -3778,7 +4742,6 @@ class _RegistroClienteAnteriorScreenState
               controller: _nombresController,
               decoration: const InputDecoration(
                 labelText: "Nombres y Apellidos",
-                border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.person),
               ),
             ),
@@ -3788,7 +4751,6 @@ class _RegistroClienteAnteriorScreenState
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: "Cédula",
-                border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.badge),
               ),
             ),
@@ -3798,7 +4760,6 @@ class _RegistroClienteAnteriorScreenState
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(
                 labelText: "Teléfono",
-                border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.phone),
               ),
             ),
@@ -3807,7 +4768,6 @@ class _RegistroClienteAnteriorScreenState
               value: _diaCobro,
               decoration: const InputDecoration(
                 labelText: "Día de cobro",
-                border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.calendar_today),
               ),
               items: _diasDisponibles
@@ -3853,7 +4813,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
               },
               decoration: const InputDecoration(
                 labelText: "Monto prestado",
-                border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.attach_money),
               ),
             ),
@@ -3872,7 +4831,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
               value: _frecuencia,
               decoration: InputDecoration(
                 labelText: "Frecuencia",
-                border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.schedule),
                 helperText: _cuotas.any((c) => c.pagada && c.fechaPago != null)
                     ? 'Detectada automáticamente de las fechas'
@@ -3947,7 +4905,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: "Número de cuotas",
-                      border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.numbers),
                     ),
                   ),
@@ -4016,7 +4973,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                           onChanged: (_) => _onMontoChanged(c.valorController),
                           decoration: const InputDecoration(
                             labelText: "Valor de la cuota",
-                            border: OutlineInputBorder(),
                             isDense: true,
                           ),
                         ),
@@ -4028,7 +4984,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                             onChanged: (_) => _onMontoChanged(c.pagadoController),
                             decoration: const InputDecoration(
                               labelText: "¿Cuánto pagó?",
-                              border: OutlineInputBorder(),
                               isDense: true,
                             ),
                           ),
@@ -4038,7 +4993,6 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                               labelText: "¿Cuántos pagos hizo?",
-                              border: OutlineInputBorder(),
                               isDense: true,
                             ),
                           ),
@@ -4175,10 +5129,10 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
       final uid = SessionGlobal.usuarioId;
       final esNumero = RegExp(r'^\d+$').hasMatch(texto);
       final url = esNumero
-          ? 'https://proyecto-cobros.onrender.com/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
-          : 'https://proyecto-cobros.onrender.com/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
+          ? '$apiBaseUrl/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
+          : '$apiBaseUrl/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
 
-      final response = await http.get(Uri.parse(url));
+      final response = await apiGet(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         setState(() => _sugerencias = jsonDecode(response.body) as List);
       } else if (mounted) {
@@ -4204,8 +5158,8 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
     final bloqueado = await CierreDiaService.isBlockedNow();
     bool disponible = true;
     try {
-      final resp = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
+      final resp = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/clientes/verificar-dia?usuario_id=${SessionGlobal.usuarioId}',
       ));
       if (resp.statusCode == 200) {
         disponible = jsonDecode(resp.body)['disponible'] ?? true;
@@ -4247,9 +5201,9 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/prestamos/crear?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/prestamos/crear?usuario_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -4335,7 +5289,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                 controller: _busquedaController,
                 decoration: InputDecoration(
                   labelText: "Buscar cliente (nombre o cédula)",
-                  border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _buscando
                       ? const Padding(
@@ -4389,7 +5342,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                 onChanged: (_) => _onMontoChanged(_montoController),
                 decoration: const InputDecoration(
                   labelText: "Monto a Prestar",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.attach_money),
                 ),
               ),
@@ -4400,7 +5352,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                 onChanged: (value) => _interes = double.tryParse(value) ?? 20.0,
                 decoration: const InputDecoration(
                   labelText: "Interés (%)",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.percent),
                 ),
               ),
@@ -4410,7 +5361,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "Número de Cuotas",
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.numbers),
                 ),
               ),
@@ -4419,7 +5369,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                 value: _frecuencia,
                 decoration: const InputDecoration(
                   labelText: "Frecuencia de Pago",
-                  border: OutlineInputBorder(),
                 ),
                 items: const [
                   DropdownMenuItem(value: "semanal", child: Text("Semanal")),
@@ -4487,7 +5436,13 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
 class RegistroCobrosScreen extends StatefulWidget {
   final int? clienteId;
   final String? clienteNombre;
-  const RegistroCobrosScreen({super.key, this.clienteId, this.clienteNombre});
+  final bool embedded;
+  const RegistroCobrosScreen({
+    super.key,
+    this.clienteId,
+    this.clienteNombre,
+    this.embedded = false,
+  });
 
   @override
   _RegistroCobrosScreenState createState() => _RegistroCobrosScreenState();
@@ -4563,10 +5518,10 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
       final uid = SessionGlobal.usuarioId;
       final esNumero = RegExp(r'^\d+$').hasMatch(texto);
       final url = esNumero
-          ? 'https://proyecto-cobros.onrender.com/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
-          : 'https://proyecto-cobros.onrender.com/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
+          ? '$apiBaseUrl/api/clientes/buscar?cedula=$texto&usuario_id=$uid'
+          : '$apiBaseUrl/api/clientes/buscar?nombre=$texto&usuario_id=$uid';
 
-      final response = await http.get(Uri.parse(url));
+      final response = await apiGet(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         setState(() => _sugerencias = jsonDecode(response.body) as List);
       } else if (mounted) {
@@ -4589,9 +5544,9 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
     });
 
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/reportes/cliente/${cliente['id']}',
+          '$apiBaseUrl/api/reportes/cliente/${cliente['id']}',
         ),
       );
 
@@ -4664,11 +5619,11 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
   Future<void> _aplazarCuota(int cuotaId, String accion, double? porcentaje) async {
     if (await verificarBloqueo(context)) return;
     try {
-      String url = 'https://proyecto-cobros.onrender.com/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=$accion&usuario_id=${SessionGlobal.usuarioId}';
+      String url = '$apiBaseUrl/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=$accion&usuario_id=${SessionGlobal.usuarioId}';
       if (porcentaje != null) {
         url += '&nuevo_porcentaje=$porcentaje';
       }
-      final response = await http.post(Uri.parse(url));
+      final response = await apiPost(Uri.parse(url));
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -4676,8 +5631,8 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
         );
         // Recargar info del cliente
         if (_clienteId != null) {
-          final r = await http.get(Uri.parse(
-            'https://proyecto-cobros.onrender.com/api/reportes/cliente/$_clienteId',
+          final r = await apiGet(Uri.parse(
+            '$apiBaseUrl/api/reportes/cliente/$_clienteId',
           ));
           if (r.statusCode == 200 && mounted) {
             final reportData = jsonDecode(r.body);
@@ -4711,7 +5666,7 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
         content: TextField(
           controller: porcentajeController,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Porcentaje de interés', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Porcentaje de interés'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -4731,239 +5686,385 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Registrar Cobro")),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _busquedaController,
-                decoration: InputDecoration(
-                  labelText: "Buscar cliente (nombre o cédula)",
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _buscando
-                      ? const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : null,
+    final scheme = Theme.of(context).colorScheme;
+    final contenido = SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _busquedaController,
+            decoration: InputDecoration(
+              labelText: 'Buscar cliente (nombre o cédula)',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _buscando
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : null,
+            ),
+          ),
+          if (_sugerencias.isNotEmpty)
+            Card(
+              margin: const EdgeInsets.only(top: 8),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _sugerencias.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final c = _sugerencias[i];
+                    return ListTile(
+                      leading: InitialsAvatar(name: c['nombres'] ?? ''),
+                      title: Text(c['nombres'] ?? ''),
+                      subtitle: Text(
+                        'Cédula: ${c['cedula']} · Tel: ${c['telefono'] ?? '-'}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _seleccionarCliente(c),
+                    );
+                  },
                 ),
               ),
-              if (_sugerencias.isNotEmpty)
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(4),
-                    color: Colors.white,
-                  ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _sugerencias.length,
-                    itemBuilder: (context, i) {
-                      final c = _sugerencias[i];
-                      return ListTile(
-                        dense: true,
-                        title: Text(c['nombres'] ?? ''),
-                        subtitle: Text('Cédula: ${c['cedula']} | Tel: ${c['telefono']}'),
-                        onTap: () => _seleccionarCliente(c),
-                      );
-                    },
-                  ),
-                ),
-              if (_nombreCliente != null && _clienteInfo != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.green.shade200),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Cliente: $_nombreCliente',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Deuda Total: ${formatearDinero(_clienteInfo!['resumen']['deuda_total'])}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
-                        ),
-                      ),
-                      Text(
-                        'Cuotas Pendientes: ${_cuotasPendientes.length}',
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_cuotasPendientes.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Próxima Cuota a Vencer:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withOpacity(0.1),
-                      border: Border.all(color: Colors.green),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Cuota #${_cuotasPendientes[0]['numero']}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Valor cuota: ${formatearDinero(_cuotasPendientes[0]['valor'])}',
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        if ((_cuotasPendientes[0]['valor_pagado'] ?? 0) > 0)
-                          Text(
-                            'Pagado: ${formatearDinero(_cuotasPendientes[0]['valor_pagado'])}',
-                            style: const TextStyle(fontSize: 13, color: Colors.green),
-                          ),
-                        Text(
-                          'Pendiente: ${formatearDinero(_cuotasPendientes[0]['pendiente'])}',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: (_cuotasPendientes[0]['pendiente'] ?? 0) > (_cuotasPendientes[0]['valor'] ?? 0)
-                                ? Colors.red
-                                : Colors.orange.shade800,
-                          ),
-                        ),
-                        Text('Vence: ${_cuotasPendientes[0]['vencimiento']}', style: const TextStyle(fontSize: 12)),
-                        const SizedBox(height: 8),
-                        if (_cuotasPendientes.length > 1)
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _pasarCuota(_cuotasPendientes[0]['id']),
-                              icon: const Icon(Icons.skip_next, size: 18),
-                              label: const Text('Pasar a la siguiente cuota', style: TextStyle(fontSize: 13)),
-                              style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-              // Cuotas atrasadas (última cuota de cada préstamo)
-              if (_clienteInfo != null) ..._obtenerUltimasCuotasAtrasadas().map((item) =>
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Card(
-                    color: Colors.red.shade50,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
+            ),
+          if (_nombreCliente == null && _sugerencias.isEmpty)
+            const EmptyState(
+              icon: Icons.point_of_sale,
+              title: 'Selecciona un cliente',
+              message: 'Busca por nombre o cédula para registrar su cobro.',
+            ),
+          if (_nombreCliente != null && _clienteInfo != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    InitialsAvatar(name: _nombreCliente!, radius: 26),
+                    const SizedBox(width: 12),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '⚠ Última cuota vencida - Préstamo \$${formatearDinero(item['monto_prestado'])}',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
+                            _nombreCliente!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 4),
-                          Text('Cuota #${item['cuota']['numero']} - ${formatearDinero(item['cuota']['valor'])}'),
-                          Text('Vence: ${item['cuota']['vencimiento']}'),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _aplazarCuota(item['cuota']['id'], 'aplazar', null),
-                                  icon: const Icon(Icons.date_range, size: 16),
-                                  label: const Text('Aplazar', style: TextStyle(fontSize: 12)),
-                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _mostrarDialogoAplazarConInteres(item['cuota']['id']),
-                                  icon: const Icon(Icons.percent, size: 16),
-                                  label: const Text('Aplazar + Interés', style: TextStyle(fontSize: 12)),
-                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.deepOrange),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 3),
+                          Text(
+                            'Cuotas pendientes: ${_cuotasPendientes.length}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                )
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _pagoController,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => _onMontoChanged(_pagoController),
-                decoration: const InputDecoration(
-                  labelText: "Valor a Cobrar",
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.attach_money),
-                ),
-              ),
-              const SizedBox(height: 30),
-              if (_bloqueado)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.orange[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'El cierre del día está activo hasta las 23:59. No se permiten préstamos ni cobros.',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Deuda total',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          formatearDinero(
+                            _clienteInfo!['resumen']['deuda_total'],
+                          ),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.red.shade700,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ],
                 ),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: _isLoading || _clienteInfo == null || _bloqueado
-                      ? null
-                      : _registrarPago,
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-                  child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text("Registrar Pago"),
+              ),
+            ),
+            if (_cuotasPendientes.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Próxima cuota a vencer',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                color: Colors.green.withValues(alpha: 0.06),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Cuota #${_cuotasPendientes[0]['numero']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Vence: ${_cuotasPendientes[0]['vencimiento']}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          _montoColumna(
+                            'Valor cuota',
+                            formatearDinero(_cuotasPendientes[0]['valor']),
+                            scheme.onSurface,
+                          ),
+                          if ((_cuotasPendientes[0]['valor_pagado'] ?? 0) >
+                              0)
+                            _montoColumna(
+                              'Pagado',
+                              formatearDinero(
+                                _cuotasPendientes[0]['valor_pagado'],
+                              ),
+                              Colors.green.shade700,
+                            ),
+                          _montoColumna(
+                            'Pendiente',
+                            formatearDinero(
+                              _cuotasPendientes[0]['pendiente'],
+                            ),
+                            (_cuotasPendientes[0]['pendiente'] ?? 0) >
+                                    (_cuotasPendientes[0]['valor'] ?? 0)
+                                ? Colors.red.shade700
+                                : Colors.orange.shade800,
+                          ),
+                        ],
+                      ),
+                      if (_cuotasPendientes.length > 1) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                _pasarCuota(_cuotasPendientes[0]['id']),
+                            icon: const Icon(Icons.skip_next, size: 18),
+                            label: const Text('Pasar a la siguiente cuota'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ],
+          ],
+          if (_clienteInfo != null)
+            ..._obtenerUltimasCuotasAtrasadas().map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Card(
+                  color: Colors.red.shade50,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: Colors.red.shade700,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Última cuota vencida · Préstamo ${formatearDinero(item['monto_prestado'])}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.red.shade700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Cuota #${item['cuota']['numero']} - ${formatearDinero(item['cuota']['valor'])}',
+                        ),
+                        Text('Vence: ${item['cuota']['vencimiento']}'),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _aplazarCuota(
+                                  item['cuota']['id'],
+                                  'aplazar',
+                                  null,
+                                ),
+                                icon: const Icon(Icons.date_range, size: 16),
+                                label: const Text(
+                                  'Aplazar',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed: () => _mostrarDialogoAplazarConInteres(
+                                  item['cuota']['id'],
+                                ),
+                                icon: const Icon(Icons.percent, size: 16),
+                                label: const Text(
+                                  'Aplazar + interés',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 8),
+          const Text(
+            'Registrar pago',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pagoController,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => _onMontoChanged(_pagoController),
+            decoration: const InputDecoration(
+              labelText: 'Valor a cobrar',
+              prefixIcon: Icon(Icons.payments_outlined),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_bloqueado)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.orange.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.lock_clock,
+                    color: Colors.orange.shade800,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'El cierre del día está activo hasta las 23:59. No se permiten préstamos ni cobros.',
+                      style: TextStyle(
+                        color: Colors.orange,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton.icon(
+              onPressed: _isLoading || _clienteInfo == null || _bloqueado
+                  ? null
+                  : _registrarPago,
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_outline),
+              label: Text(_isLoading ? 'Procesando...' : 'Registrar pago'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (widget.embedded) {
+      return SafeArea(child: contenido);
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Registrar Cobro')),
+      body: contenido,
+    );
+  }
+
+  Widget _montoColumna(String titulo, String valor, Color color) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            titulo,
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            valor,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
+
 
   Future<void> _registrarPago() async {
     if (await verificarBloqueo(context)) return;
@@ -4988,9 +6089,9 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
       final montoPagado = parseMonto(_pagoController.text);
       final cuotaId = int.parse(_cuotasPendientes[0]['id'].toString());
 
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/cobros/registrar-pago?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/cobros/registrar-pago?usuario_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'cuota_id': cuotaId, 'cantidad_pagada': montoPagado}),
@@ -5005,8 +6106,8 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
         _pagoController.clear();
         Map<String, dynamic>? reportData;
         if (_clienteId != null) {
-          final r = await http.get(Uri.parse(
-            'https://proyecto-cobros.onrender.com/api/reportes/cliente/$_clienteId',
+          final r = await apiGet(Uri.parse(
+            '$apiBaseUrl/api/reportes/cliente/$_clienteId',
           ));
           if (r.statusCode == 200) {
             reportData = jsonDecode(r.body) as Map<String, dynamic>;
@@ -5102,9 +6203,9 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
   Future<void> _pasarCuota(int cuotaId) async {
     setState(() => _isLoading = true);
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=pasar&usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/cobros/gestionar-cuota?cuota_id=$cuotaId&accion=pasar&usuario_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200) {
@@ -5164,14 +6265,14 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
     String url;
     if (RegExp(r'^\d+$').hasMatch(busqueda)) {
       url =
-          'https://proyecto-cobros.onrender.com/api/clientes/buscar?cedula=$busqueda&usuario_id=$uid';
+          '$apiBaseUrl/api/clientes/buscar?cedula=$busqueda&usuario_id=$uid';
     } else {
       url =
-          'https://proyecto-cobros.onrender.com/api/clientes/buscar?nombre=$busqueda&usuario_id=$uid';
+          '$apiBaseUrl/api/clientes/buscar?nombre=$busqueda&usuario_id=$uid';
     }
 
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await apiGet(Uri.parse(url));
       if (response.statusCode == 200) {
         setState(() => _clientes = jsonDecode(response.body));
       } else {
@@ -5199,7 +6300,6 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
               controller: _busquedaController,
               decoration: InputDecoration(
                 labelText: "Buscar por cédula o nombre",
-                border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.search),
@@ -5209,24 +6309,38 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: ListView.builder(
-                itemCount: _clientes.length,
-                itemBuilder: (context, index) {
-                  final cliente = _clientes[index];
-                  return ListTile(
-                    title: Text(cliente['nombres']),
-                    subtitle: Text("Cédula: ${cliente['cedula']}"),
-                    trailing: const Icon(Icons.arrow_forward),
-                    onTap: () async {
-                      // Mostrar detalles del cliente
-                      _mostrarDetallesCliente(
-                        cliente['id'],
-                        cliente['nombres'],
-                      );
-                    },
-                  );
-                },
-              ),
+              child: _clientes.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.search_off,
+                      title: 'Sin resultados',
+                      message:
+                          'Ingresa una cédula o nombre y presiona buscar.',
+                    )
+                  : ListView.builder(
+                      itemCount: _clientes.length,
+                      itemBuilder: (context, index) {
+                        final cliente = _clientes[index];
+                        return Card(
+                          child: ListTile(
+                            leading: InitialsAvatar(
+                              name: cliente['nombres'] ?? '',
+                            ),
+                            title: Text(cliente['nombres'] ?? ''),
+                            subtitle: Text("Cédula: ${cliente['cedula']}"),
+                            trailing: const Icon(
+                              Icons.arrow_forward_ios,
+                              size: 16,
+                            ),
+                            onTap: () async {
+                              _mostrarDetallesCliente(
+                                cliente['id'],
+                                cliente['nombres'],
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -5239,9 +6353,9 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
     String clienteNombre,
   ) async {
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/reportes/cliente/$clienteId',
+          '$apiBaseUrl/api/reportes/cliente/$clienteId',
         ),
       );
 
@@ -5433,9 +6547,9 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
 
   Future<void> _aplicarInteres(int cuotaId, double monto) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/admin/agregar-interes-mora?admin_id=${SessionGlobal.usuarioId}&cuota_id=$cuotaId&monto_interes=$monto',
+          '$apiBaseUrl/api/admin/agregar-interes-mora?admin_id=${SessionGlobal.usuarioId}&cuota_id=$cuotaId&monto_interes=$monto',
         ),
       );
 
@@ -5479,7 +6593,8 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
 
 // ============= RESUMEN DEL DÍA =============
 class ResumenDiaScreen extends StatefulWidget {
-  const ResumenDiaScreen({super.key});
+  final bool embedded;
+  const ResumenDiaScreen({super.key, this.embedded = false});
 
   @override
   _ResumenDiaScreenState createState() => _ResumenDiaScreenState();
@@ -5515,21 +6630,23 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
 
   Future<void> _cargarResumen() async {
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/ingresos-gastos/resumen-dia?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/ingresos-gastos/resumen-dia?usuario_id=${SessionGlobal.usuarioId}',
         ),
       );
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 && mounted) {
         setState(() => _resumen = jsonDecode(response.body));
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text("Error: $e")));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Error: $e")));
+      }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -5593,9 +6710,9 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/gastos/registrar?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/gastos/registrar?usuario_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'concepto': concepto, 'valor': parseMonto(valor)}),
@@ -5652,9 +6769,9 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
         throw Exception('Usuario no autenticado');
       }
 
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/cierre-dia/crear?usuario_id=$usuarioId',
+          '$apiBaseUrl/api/cierre-dia/crear?usuario_id=$usuarioId',
         ),
         headers: {'Content-Type': 'application/json'},
       );
@@ -5694,9 +6811,9 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
         throw Exception('Usuario no autenticado');
       }
 
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/cierre-dia/desactivar?usuario_id=$usuarioId',
+          '$apiBaseUrl/api/cierre-dia/desactivar?usuario_id=$usuarioId',
         ),
       );
 
@@ -5727,14 +6844,16 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Resumen del Día')),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _resumen == null
-          ? const Center(child: Text('Sin datos'))
-          : Padding(
-              padding: const EdgeInsets.all(20),
+    final body = _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : _resumen == null
+            ? const EmptyState(
+                icon: Icons.insights,
+                title: 'Sin datos',
+                message: 'No hay información para el resumen de hoy.',
+              )
+            : Padding(
+              padding: const EdgeInsets.all(16),
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -5862,7 +6981,12 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
                   ],
                 ),
               ),
-            ),
+            );
+
+    if (widget.embedded) return SafeArea(child: body);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Resumen del Día')),
+      body: body,
     );
   }
 }
@@ -5871,9 +6995,9 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
 
 Future<bool> verificarCuentaActiva(BuildContext context) async {
   try {
-    final response = await http.get(
+    final response = await apiGet(
       Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/auth/verificar-activo?usuario_id=${SessionGlobal.usuarioId}',
+        '$apiBaseUrl/api/auth/verificar-activo?usuario_id=${SessionGlobal.usuarioId}',
       ),
     );
     if (response.statusCode == 200) {
@@ -5935,9 +7059,9 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
   Future<void> _cargarUsuarios() async {
     setState(() => _isLoading = true);
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/desarrollador/listar-usuarios?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/desarrollador/listar-usuarios?usuario_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200) {
@@ -5955,9 +7079,9 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
 
   Future<void> _cargarSolicitudes() async {
     try {
-      final response = await http.get(
+      final response = await apiGet(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/desarrollador/solicitudes?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/desarrollador/solicitudes?usuario_id=${SessionGlobal.usuarioId}',
         ),
       );
       if (response.statusCode == 200) {
@@ -5968,9 +7092,9 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
 
   Future<void> _procesarSolicitud(int solicitudId, String accion) async {
     try {
-      final response = await http.post(
+      final response = await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/desarrollador/aprobar-solicitud?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/desarrollador/aprobar-solicitud?usuario_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'solicitud_id': solicitudId, 'accion': accion}),
@@ -6002,8 +7126,8 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
     admin['_loadingDias'] = true;
     setState(() {});
     try {
-      final response = await http.get(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}&admin_id=${admin['id']}',
+      final response = await apiGet(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}&admin_id=${admin['id']}',
       ));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -6022,9 +7146,9 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
     admin['_dias'] = updated;
     setState(() {});
     try {
-      await http.post(
+      await apiPost(
         Uri.parse(
-          'https://proyecto-cobros.onrender.com/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}',
+          '$apiBaseUrl/api/desarrollador/dias-registro?usuario_id=${SessionGlobal.usuarioId}',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'admin_id': admin['id'], 'dias': updated}),
@@ -6033,15 +7157,15 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
   }
 
   Future<void> _desactivar(int userId, String nombre) async {
-    await http.post(Uri.parse(
-      'https://proyecto-cobros.onrender.com/api/desarrollador/desactivar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+    await apiPost(Uri.parse(
+      '$apiBaseUrl/api/desarrollador/desactivar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
     ));
     _cargarUsuarios();
   }
 
   Future<void> _activar(int userId, String nombre) async {
-    await http.post(Uri.parse(
-      'https://proyecto-cobros.onrender.com/api/desarrollador/activar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+    await apiPost(Uri.parse(
+      '$apiBaseUrl/api/desarrollador/activar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
     ));
     _cargarUsuarios();
   }
@@ -6059,8 +7183,8 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
       ),
     );
     if (ok == true) {
-      await http.post(Uri.parse(
-        'https://proyecto-cobros.onrender.com/api/desarrollador/eliminar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
+      await apiPost(Uri.parse(
+        '$apiBaseUrl/api/desarrollador/eliminar-usuario?usuario_id=${SessionGlobal.usuarioId}&target_id=$userId',
       ));
       _cargarUsuarios();
     }
@@ -6313,7 +7437,6 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
           controller: controller,
           decoration: const InputDecoration(
             labelText: 'Nuevo email',
-            border: OutlineInputBorder(),
           ),
           keyboardType: TextInputType.emailAddress,
         ),
@@ -6328,8 +7451,8 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
     );
     if (nuevoEmail == null || nuevoEmail.isEmpty) return;
     try {
-      final resp = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/cambiar-email?usuario_id=${SessionGlobal.usuarioId}'),
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/cambiar-email?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'target_id': userId, 'nuevo_email': nuevoEmail}),
       );
@@ -6356,7 +7479,6 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
           obscureText: true,
           decoration: const InputDecoration(
             labelText: 'Nueva contraseña',
-            border: OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -6370,8 +7492,8 @@ class _DesarrolladorScreenState extends State<DesarrolladorScreen> {
     );
     if (nuevaPass == null || nuevaPass.isEmpty) return;
     try {
-      final resp = await http.post(
-        Uri.parse('https://proyecto-cobros.onrender.com/api/desarrollador/cambiar-contrasena?usuario_id=${SessionGlobal.usuarioId}'),
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/desarrollador/cambiar-contrasena?usuario_id=${SessionGlobal.usuarioId}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'target_id': userId, 'nueva_contrasena': nuevaPass}),
       );

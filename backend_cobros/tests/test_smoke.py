@@ -1,0 +1,430 @@
+import os
+import tempfile
+
+import pytest
+
+_DB_PATH = os.path.join(tempfile.gettempdir(), "cobros_backend_test.db").replace("\\", "/")
+if os.path.exists(_DB_PATH):
+    os.remove(_DB_PATH)
+os.environ["DATABASE_URL"] = f"sqlite:///{_DB_PATH}"
+os.environ.setdefault("SECRET_KEY", "test-secret")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+client = TestClient(app)
+
+
+def auth_headers(session):
+    return {"Authorization": f"Bearer {session['access_token']}"}
+
+
+@pytest.fixture(scope="module")
+def admin_session():
+    resp = client.post(
+        "/api/auth/registro",
+        json={
+            "nombres": "Admin Test",
+            "email": "admin@test.com",
+            "password": "secreto123",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["rol"] == "administrador"
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@test.com", "password": "secreto123"},
+    )
+    assert login.status_code == 200, login.text
+    return login.json()
+
+
+def test_root():
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "Servidor" in resp.json()["mensaje"]
+
+
+def test_login_emite_token(admin_session):
+    assert admin_session["token_type"] == "bearer"
+    assert admin_session["access_token"]
+
+    from app.core.security import decode_access_token
+
+    payload = decode_access_token(admin_session["access_token"])
+    assert payload["sub"] == str(admin_session["usuario_id"])
+
+
+def test_endpoint_protegido_sin_token():
+    resp = client.get("/api/admin/listar-clientes")
+    assert resp.status_code == 401
+
+
+def test_token_invalido():
+    resp = client.get(
+        "/api/admin/listar-clientes",
+        headers={"Authorization": "Bearer token-invalido"},
+    )
+    assert resp.status_code == 401
+
+
+def test_verificar_activo(admin_session):
+    resp = client.get(
+        "/api/auth/verificar-activo",
+        headers=auth_headers(admin_session),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["activo"] is True
+
+
+def test_registrar_trabajador(admin_session):
+    resp = client.post(
+        "/api/admin/registrar-trabajador",
+        headers=auth_headers(admin_session),
+        json={
+            "nombres": "Trabajador Test",
+            "email": "trabajador@test.com",
+            "password": "secreto123",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["rol"] == "trabajador"
+
+
+def test_listar_clientes_vacio(admin_session):
+    resp = client.get(
+        "/api/admin/listar-clientes",
+        headers=auth_headers(admin_session),
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_registrar_cliente(admin_session):
+    resp = client.post(
+        "/api/clientes/registrar",
+        headers=auth_headers(admin_session),
+        json={
+            "nombres": "Cliente Test",
+            "cedula": "001-0000000-1",
+            "telefono": "8090000000",
+            "dia_cobro": "lunes",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["cliente_id"] == 1
+
+
+def test_cliente_visible_para_admin(admin_session):
+    resp = client.get(
+        "/api/clientes/1",
+        headers=auth_headers(admin_session),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["cliente"]["id"] == 1
+
+
+def _crear_admin_directo(email, nombre):
+    from app.core.database import SessionLocal
+    from app.core.security import hash_password
+    from app.models import RolUsuario, Usuario
+
+    db = SessionLocal()
+    try:
+        admin = Usuario(
+            nombre=nombre,
+            email=email,
+            password_hash=hash_password("secreto123"),
+            rol=RolUsuario.ADMINISTRADOR,
+        )
+        db.add(admin)
+        db.commit()
+        db.refresh(admin)
+        return admin.id
+    finally:
+        db.close()
+
+
+def _crear_cliente_con_prestamo(admin_id, cedula, dia="lunes"):
+    from datetime import date, timedelta
+
+    from app.core.database import SessionLocal
+    from app.models import Cliente, Cuota, Prestamo
+
+    db = SessionLocal()
+    try:
+        cliente = Cliente(
+            nombres="Cliente Ajeno",
+            cedula=cedula,
+            telefono="8091111111",
+            usuario_id=admin_id,
+            dia_cobro=dia,
+        )
+        db.add(cliente)
+        db.commit()
+        db.refresh(cliente)
+
+        prestamo = Prestamo(
+            cliente_id=cliente.id,
+            usuario_id=admin_id,
+            monto_prestado=1000.0,
+            total_deuda=1200.0,
+            deuda_restante=1200.0,
+            interes_porcentaje=20.0,
+            valor_cartulina=0.0,
+            frecuencia="semanal",
+        )
+        db.add(prestamo)
+        db.commit()
+        db.refresh(prestamo)
+
+        cuota = Cuota(
+            prestamo_id=prestamo.id,
+            numero_cuota=1,
+            valor_cuota=300.0,
+            fecha_vencimiento=date.today() + timedelta(days=7),
+            valor_pendiente=300.0,
+        )
+        db.add(cuota)
+        db.commit()
+        db.refresh(cuota)
+        return cliente.id, prestamo.id, cuota.id
+    finally:
+        db.close()
+
+
+def _crear_cierre(admin_id):
+    from datetime import date
+
+    from app.core.database import SessionLocal
+    from app.models import CierreDia
+
+    db = SessionLocal()
+    try:
+        cierre = CierreDia(
+            usuario_id=admin_id,
+            fecha_cierre=date.today(),
+            total_cuotas_pagadas=10.0,
+            total_cartulinas=5.0,
+            total_gastos=1.0,
+            saldo_neto=14.0,
+        )
+        db.add(cierre)
+        db.commit()
+        db.refresh(cierre)
+        return cierre.id
+    finally:
+        db.close()
+
+
+def _trabajador_id(email):
+    from app.core.database import SessionLocal
+    from app.models import Usuario
+
+    db = SessionLocal()
+    try:
+        return db.query(Usuario.id).filter(Usuario.email == email).scalar()
+    finally:
+        db.close()
+
+
+def _login(email, password="secreto123"):
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_admin_no_accede_datos_de_otra_cuenta(admin_session):
+    admin2_id = _crear_admin_directo("admin2@test.com", "Admin Dos")
+    cliente_id, prestamo_id, cuota_id = _crear_cliente_con_prestamo(
+        admin2_id, "002-0000000-2"
+    )
+    headers = auth_headers(admin_session)
+
+    assert client.get(f"/api/reportes/cliente/{cliente_id}", headers=headers).status_code == 403
+    assert client.get(f"/api/prestamos/{prestamo_id}", headers=headers).status_code == 403
+    assert client.get(f"/api/clientes/{cliente_id}", headers=headers).status_code == 403
+    assert client.post(
+        "/api/cobros/registrar-pago",
+        headers=headers,
+        json={"cuota_id": cuota_id, "cantidad_pagada": 100.0},
+    ).status_code == 403
+    assert client.post(
+        "/api/cobros/gestionar-cuota",
+        headers=headers,
+        params={"cuota_id": cuota_id, "accion": "aplazar"},
+    ).status_code == 403
+
+
+def test_historial_cierres_solo_de_la_cuenta(admin_session):
+    admin3_id = _crear_admin_directo("admin3@test.com", "Admin Tres")
+    cierre_id = _crear_cierre(admin3_id)
+
+    resp = client.get(
+        "/api/cierre-dia/historial",
+        headers=auth_headers(admin_session),
+    )
+    assert resp.status_code == 200
+    assert all(c["usuario_id"] == admin_session["usuario_id"] for c in resp.json())
+    assert cierre_id not in [c["id"] for c in resp.json()]
+
+
+def test_trabajador_solo_clientes_de_su_cuenta_y_dia(admin_session):
+    trabajador_id = _trabajador_id("trabajador@test.com")
+    assert trabajador_id is not None
+    resp = client.post(
+        "/api/admin/asignar-trabajador-dia",
+        headers=auth_headers(admin_session),
+        params={"trabajador_id": trabajador_id, "dia": "lunes"},
+    )
+    assert resp.status_code == 200, resp.text
+    worker_headers = auth_headers(_login("trabajador@test.com"))
+
+    # Cliente propio del admin en un día asignado: permitido.
+    assert client.get("/api/clientes/1", headers=worker_headers).status_code == 200
+
+    # Cliente de otro admin en el mismo día asignado: prohibido.
+    admin4_id = _crear_admin_directo("admin4@test.com", "Admin Cuatro")
+    cliente_id, prestamo_id, cuota_id = _crear_cliente_con_prestamo(
+        admin4_id, "004-0000000-4", dia="lunes"
+    )
+    assert client.get(f"/api/clientes/{cliente_id}", headers=worker_headers).status_code == 403
+    assert client.get(f"/api/reportes/cliente/{cliente_id}", headers=worker_headers).status_code == 403
+    assert client.get(f"/api/prestamos/{prestamo_id}", headers=worker_headers).status_code == 403
+    assert client.post(
+        "/api/cobros/registrar-pago",
+        headers=worker_headers,
+        json={"cuota_id": cuota_id, "cantidad_pagada": 50.0},
+    ).status_code == 403
+
+
+def test_admin_puede_renovar_prestamo(admin_session):
+    resp = client.post(
+        "/api/prestamos/renovar",
+        headers=auth_headers(admin_session),
+        json={
+            "cliente_id": 1,
+            "monto_prestado": 1000.0,
+            "interes_porcentaje": 20.0,
+            "numero_cuotas": 4,
+            "frecuencia": "semanal",
+            "cobrar_cartulina": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+
+
+def test_forgot_password_respuesta_generica():
+    resp = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "no-existe@test.com"},
+    )
+    assert resp.status_code == 200
+    assert "Si el correo" in resp.json()["mensaje"]
+
+
+def test_recuperacion_flujo_completo(admin_session, monkeypatch):
+    import app.routers.auth as auth_module
+
+    enviados = []
+
+    def fake_enviar(destino, nombre, codigo, minutos):
+        enviados.append(
+            {
+                "destino": destino,
+                "nombre": nombre,
+                "codigo": codigo,
+                "minutos": minutos,
+            }
+        )
+
+    monkeypatch.setattr(auth_module, "enviar_codigo_recuperacion", fake_enviar)
+
+    resp = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "Admin@Test.com"},
+    )
+    assert resp.status_code == 200
+    assert len(enviados) == 1
+    assert enviados[0]["destino"] == "admin@test.com"
+    assert enviados[0]["minutos"] == 15
+
+    codigo = enviados[0]["codigo"]
+    assert len(codigo) == 6 and codigo.isdigit()
+
+    incorrecto = "000000" if codigo != "000000" else "111111"
+    bad = client.post(
+        "/api/auth/reset-password",
+        json={
+            "email": "admin@test.com",
+            "codigo": incorrecto,
+            "nueva_password": "nueva123",
+        },
+    )
+    assert bad.status_code == 400
+
+    ok = client.post(
+        "/api/auth/reset-password",
+        json={
+            "email": "admin@test.com",
+            "codigo": codigo,
+            "nueva_password": "nueva123",
+        },
+    )
+    assert ok.status_code == 200
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@test.com", "password": "nueva123"},
+    )
+    assert login.status_code == 200
+
+    reutilizado = client.post(
+        "/api/auth/reset-password",
+        json={
+            "email": "admin@test.com",
+            "codigo": codigo,
+            "nueva_password": "otra123",
+        },
+    )
+    assert reutilizado.status_code == 400
+
+    # B1: el token emitido antes del cambio deja de ser válido.
+    viejo = client.get(
+        "/api/auth/verificar-activo",
+        headers=auth_headers(admin_session),
+    )
+    assert viejo.status_code == 401
+
+
+def test_password_rechaza_mas_de_72_bytes():
+    from app.core.security import hash_password, verify_password
+
+    with pytest.raises(ValueError):
+        hash_password("a" * 73)
+
+    hashed = hash_password("clave-segura")
+    assert verify_password("clave-segura", hashed) is True
+    assert verify_password("otra-clave", hashed) is False
+    assert verify_password("a" * 73, hashed) is False
+
+
+def test_plantilla_correo_html():
+    from app.services.email import _texto_plano, render_password_reset
+
+    html = render_password_reset("Ana <Pérez>", "123456", 15)
+    assert "123456" in html
+    assert "Ana &lt;Pérez&gt;" in html
+    assert "15 minutos" in html
+    assert "$" not in html
+
+    texto = _texto_plano("Ana", "123456", 15)
+    assert "123456" in texto
+    assert "15 minutos" in texto
