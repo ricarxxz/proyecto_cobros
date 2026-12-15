@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_MAX_CODIGOS_POR_HORA = 5
+_MAX_CODIGOS_POR_HORA = 10
 _SEGUNDOS_ENTRE_CODIGOS = 60
 _MAX_INTENTOS_CODIGO = 5
 
