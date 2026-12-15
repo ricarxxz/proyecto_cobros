@@ -723,6 +723,26 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
   bool _isLoading = false;
   bool _obscure = true;
   String _email = '';
+  int _segundosReenvio = 0;
+  Timer? _timerReenvio;
+
+  void _iniciarEsperaReenvio() {
+    _timerReenvio?.cancel();
+    setState(() => _segundosReenvio = 60);
+    _timerReenvio = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _segundosReenvio -= 1;
+        if (_segundosReenvio <= 0) {
+          _segundosReenvio = 0;
+          timer.cancel();
+        }
+      });
+    });
+  }
 
   @override
   void initState() {
@@ -747,6 +767,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
       _emailController.text = email;
       _paso = 1;
     });
+    _iniciarEsperaReenvio();
   }
 
   Future<void> _guardarRecuperacion(String email) async {
@@ -763,6 +784,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
 
   @override
   void dispose() {
+    _timerReenvio?.cancel();
     _emailController.dispose();
     _codigoController.dispose();
     _passwordController.dispose();
@@ -814,6 +836,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           _email = email;
           _paso = 1;
         });
+        _iniciarEsperaReenvio();
         _mostrar('Si el correo está registrado, recibirás un código.');
       } else {
         _mostrar(
@@ -934,7 +957,8 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   Text(
                     _paso == 0
                         ? 'Escribe tu correo y te enviaremos un código de 6 dígitos.'
-                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña. Si no lo ves, revisa la carpeta de spam.',
+                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña. '
+                            'Si no lo ves, revisa la carpeta de spam. Solo es válido el último código recibido.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,
@@ -1075,8 +1099,14 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             TextButton(
-              onPressed: _enviando ? null : _enviarCodigo,
-              child: const Text('Reenviar código'),
+              onPressed: (_enviando || _segundosReenvio > 0)
+                  ? null
+                  : _enviarCodigo,
+              child: Text(
+                _segundosReenvio > 0
+                    ? 'Reenviar en ${_segundosReenvio}s'
+                    : 'Reenviar código',
+              ),
             ),
             TextButton(
               onPressed: _isLoading

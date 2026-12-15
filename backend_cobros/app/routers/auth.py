@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_MAX_CODIGOS_POR_HORA = 3
+_MAX_CODIGOS_POR_HORA = 5
 _SEGUNDOS_ENTRE_CODIGOS = 60
 _MAX_INTENTOS_CODIGO = 5
 
@@ -128,7 +128,10 @@ def forgot_password(
 ):
     respuesta = {
         "status": "success",
-        "mensaje": "Si el correo está registrado, recibirás un código de recuperación.",
+        "mensaje": (
+            "Si el correo está registrado, recibirás un código de recuperación. "
+            "Si ya solicitaste uno, revisa tu correo: solo se envía el más reciente."
+        ),
     }
 
     email = _normalizar_email(datos.email)
