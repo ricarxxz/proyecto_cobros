@@ -66,10 +66,10 @@ def _enviar_por_api(destino: str, asunto: str, texto: str, html: str | None) -> 
         "sender": {"name": EMAIL_FROM_NAME, "email": EMAIL_FROM},
         "to": [{"email": destino}],
         "subject": asunto,
-        "text": texto,
+        "textContent": texto,
     }
     if html:
-        payload["html"] = html
+        payload["htmlContent"] = html
 
     peticion = Request(
         BREVO_API_URL,
@@ -120,19 +120,14 @@ def _enviar_por_smtp(destino: str, asunto: str, texto: str, html: str | None) ->
 
 
 def enviar_correo(destino: str, asunto: str, texto: str, html: str | None = None) -> None:
-    """Envía un correo. Prefiere la API HTTPS de Brevo y cae a SMTP si falla."""
+    """Envía un correo con Brevo: API HTTPS si hay clave, SMTP si no la hay."""
     if not EMAIL_FROM:
         raise EmailConfigurationError("Falta EMAIL_FROM en el entorno.")
 
     if BREVO_API_KEY:
-        try:
-            _enviar_por_api(destino, asunto, texto, html)
-            logger.info("Correo enviado a %s con asunto %r (API Brevo)", destino, asunto)
-            return
-        except Exception as error:
-            logger.warning("Falló el envío por la API de Brevo: %s", error)
-            if not (BREVO_SMTP_USER and BREVO_SMTP_PASSWORD):
-                raise
+        _enviar_por_api(destino, asunto, texto, html)
+        logger.info("Correo enviado a %s con asunto %r (API Brevo)", destino, asunto)
+        return
 
     if BREVO_SMTP_USER and BREVO_SMTP_PASSWORD:
         _enviar_por_smtp(destino, asunto, texto, html)

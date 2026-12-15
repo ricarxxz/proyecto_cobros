@@ -469,8 +469,28 @@ def test_envio_correo_usa_api_brevo(monkeypatch):
     assert capturadas["payload"]["to"][0]["email"] == "destino@example.com"
     assert capturadas["payload"]["sender"]["email"] == "remitente@example.com"
     assert capturadas["payload"]["subject"] == "Asunto"
-    assert capturadas["payload"]["text"] == "texto plano"
-    assert capturadas["payload"]["html"] == "<p>html</p>"
+    assert capturadas["payload"]["textContent"] == "texto plano"
+    assert capturadas["payload"]["htmlContent"] == "<p>html</p>"
+
+
+def test_envio_correo_api_falla_no_cae_a_smtp(monkeypatch):
+    import app.services.email as email_module
+
+    def _api_falla(peticion, timeout=None):
+        raise RuntimeError("Brevo API respondió 400")
+
+    def _smtp_no_deberia(*args, **kwargs):
+        raise AssertionError("no debe intentarse el envio por SMTP")
+
+    monkeypatch.setattr(email_module, "BREVO_API_KEY", "clave-de-prueba")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_USER", "usuario")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_PASSWORD", "clave")
+    monkeypatch.setattr(email_module, "EMAIL_FROM", "remitente@example.com")
+    monkeypatch.setattr(email_module, "urlopen", _api_falla)
+    monkeypatch.setattr(email_module, "_enviar_por_smtp", _smtp_no_deberia)
+
+    with pytest.raises(RuntimeError):
+        email_module.enviar_correo("destino@example.com", "Asunto", "texto")
 
 
 def test_envio_correo_sin_configuracion(monkeypatch):
