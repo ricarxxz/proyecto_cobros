@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
 from app.core.database import get_db
+from app.core.prestamos import deuda_pendiente
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -33,11 +34,8 @@ def listar_clientes_admin(
     clientes = query.order_by(Cliente.orden).all()
     result = []
     for c in clientes:
-        prestamos = db.query(Prestamo).filter(
-            Prestamo.cliente_id == c.id,
-            Prestamo.pagado == False
-        ).all()
-        deuda_total = sum(p.deuda_restante for p in prestamos)
+        prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == c.id).all()
+        deuda_total = round(sum(deuda_pendiente(db, p) for p in prestamos), 2)
         item = {
             "id": c.id,
             "nombres": c.nombres,

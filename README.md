@@ -170,6 +170,23 @@ alembic revision -m "..."  # crear migración vacía para escribirla a mano
   una BD vacía aplica solo `alembic upgrade head` y conviene quitar ese `create_all` de
   `app/core/database.py`.
 
+### Deuda de los préstamos
+
+La deuda se calcula desde las cuotas (`app/core/prestamos.py`), no desde un `SUM` sobre la base de
+datos: la sesión usa `autoflush=False`, así que un agregado leería el estado anterior al pago y
+dejaría el préstamo con deuda aunque estuviera pagado.
+
+Si sospechas datos desfasados (un préstamo pagado que aún muestra deuda), ejecuta:
+
+```powershell
+cd backend_cobros
+.\venv\Scripts\python.exe scripts\recalcular_deudas.py            # dry-run: solo muestra
+.\venv\Scripts\python.exe scripts\recalcular_deudas.py --aplicar  # escribe los cambios
+```
+
+El script recalcula cada préstamo desde sus cuotas y cierra las cuotas huérfanas de los préstamos
+renovados o refinanciados.
+
 ---
 
 ## Frontend
@@ -434,3 +451,18 @@ Notas del driver de PostgreSQL:
 - `SQLAlchemy 2.1` usa `psycopg` (versión 3) por defecto para URLs `postgresql://`; por eso
   `requirements.txt` incluye `psycopg[binary]`.
 - Si prefieres `psycopg2`, cambia la URL a `postgresql+psycopg2://...`.
+
+### Mantener el servicio encendido (plan gratuito de Render)
+
+Render apaga las instancias gratuitas tras unos minutos sin tráfico. El backend expone un endpoint
+vacío para que un cron externo lo llame cada 10 minutos:
+
+```
+https://proyecto-cobros.onrender.com/ping
+```
+
+Devuelve `{"status":"ok"}`. Configúralo en un servicio de cron gratuito (por ejemplo
+[cron-job.org](https://cron-job.org)) con esta URL, cada 10 minutos.
+
+> Nota: Render no permite usar su propio *Cron Job* en el plan gratuito; hace falta un servicio
+> externo que llame a la URL.

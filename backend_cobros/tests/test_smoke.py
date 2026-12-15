@@ -241,6 +241,21 @@ def _login(email, password="secreto123"):
     return resp.json()
 
 
+@pytest.fixture
+def admin_nuevo():
+    """Administrador con sesión propia.
+
+    El fixture `admin_session` es de módulo y su token deja de servir cuando
+    otro test cambia la contraseña de ese usuario (el JWT lleva la huella de la
+    contraseña). Estos tests necesitan un token intacto.
+    """
+    from datetime import datetime
+
+    email = f"admin.deuda.{datetime.utcnow().timestamp()}@test.com"
+    admin_id = _crear_admin_directo(email, "Admin Deuda")
+    return _login(email)
+
+
 def test_admin_no_accede_datos_de_otra_cuenta(admin_session):
     admin2_id = _crear_admin_directo("admin2@test.com", "Admin Dos")
     cliente_id, prestamo_id, cuota_id = _crear_cliente_con_prestamo(
@@ -513,3 +528,179 @@ def test_envio_correo_sin_remitente(monkeypatch):
 
     with pytest.raises(email_module.EmailConfigurationError):
         email_module.enviar_correo("destino@example.com", "Asunto", "texto")
+
+
+def test_ping_responde_ok():
+    resp = client.get("/ping")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+
+
+def _prestamo_con_cuotas(admin_id, cedula, numero_cuotas=3, valor_cuota=100.0):
+    """Crea un cliente con un préstamo pagable cuota a cuota."""
+    from datetime import date, timedelta
+
+    from app.core.database import SessionLocal
+    from app.models import Cliente, Cuota, Prestamo
+
+    db = SessionLocal()
+    try:
+        cliente = Cliente(
+            nombres="Cliente Deuda",
+            cedula=cedula,
+            telefono="8092222222",
+            usuario_id=admin_id,
+            dia_cobro="lunes",
+        )
+        db.add(cliente)
+        db.commit()
+        db.refresh(cliente)
+
+        total = valor_cuota * numero_cuotas
+        prestamo = Prestamo(
+            cliente_id=cliente.id,
+            usuario_id=admin_id,
+            monto_prestado=total,
+            total_deuda=total,
+            deuda_restante=total,
+            interes_porcentaje=0.0,
+            valor_cartulina=0.0,
+            frecuencia="semanal",
+        )
+        db.add(prestamo)
+        db.commit()
+        db.refresh(prestamo)
+
+        for i in range(1, numero_cuotas + 1):
+            db.add(
+                Cuota(
+                    prestamo_id=prestamo.id,
+                    numero_cuota=i,
+                    valor_cuota=valor_cuota,
+                    fecha_vencimiento=date.today() + timedelta(days=7 * i),
+                    valor_pendiente=valor_cuota,
+                )
+            )
+        db.commit()
+        return cliente.id, prestamo.id
+    finally:
+        db.close()
+
+
+def test_pagar_todas_las_cuotas_cierra_el_prestamo(admin_nuevo):
+    """Regresión: pagar todo debe dejar el préstamo sin deuda y no activo.
+
+    Antes el recálculo usaba un SUM sobre la BD con autoflush=False, así que
+    leía el estado previo al pago y el préstamo quedaba con deuda y activo.
+    """
+    from app.core.database import SessionLocal
+    from app.models import Cuota, Prestamo
+
+    cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "900001", numero_cuotas=3, valor_cuota=100.0
+    )
+
+    db = SessionLocal()
+    try:
+        cuotas = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id == prestamo_id)
+            .order_by(Cuota.numero_cuota)
+            .all()
+        )
+        ids = [c.id for c in cuotas]
+    finally:
+        db.close()
+
+    for cuota_id in ids:
+        resp = client.post(
+            "/api/cobros/registrar-pago",
+            headers=auth_headers(admin_nuevo),
+            json={"cuota_id": cuota_id, "cantidad_pagada": 100.0},
+        )
+        assert resp.status_code == 200, resp.text
+
+    db = SessionLocal()
+    try:
+        prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+        assert prestamo.deuda_restante == 0
+        assert prestamo.pagado is True
+        assert prestamo.fecha_finalizacion is not None
+    finally:
+        db.close()
+
+    # El reporte del cliente tampoco debe mostrar deuda ni préstamos activos.
+    reporte = client.get(
+        f"/api/reportes/cliente/{cliente_id}",
+        headers=auth_headers(admin_nuevo),
+    )
+    assert reporte.status_code == 200
+    resumen = reporte.json()["resumen"]
+    assert resumen["deuda_total"] == 0
+    assert resumen["prestamos_completos"] == resumen["total_prestamos"]
+
+
+def test_reporte_ignora_flag_desfasado(admin_nuevo):
+    """El reporte se calcula desde las cuotas, no desde un flag desactualizado."""
+    from app.core.database import SessionLocal
+    from app.models import Prestamo
+
+    cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "900002", numero_cuotas=2, valor_cuota=100.0
+    )
+
+    db = SessionLocal()
+    try:
+        prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+        prestamo.pagado = False
+        prestamo.deuda_restante = 999.0
+        db.commit()
+    finally:
+        db.close()
+
+    reporte = client.get(
+        f"/api/reportes/cliente/{cliente_id}",
+        headers=auth_headers(admin_nuevo),
+    )
+    assert reporte.status_code == 200
+    resumen = reporte.json()["resumen"]
+    assert resumen["deuda_total"] == 200.0
+    assert resumen["prestamos_completos"] == 0
+
+
+def test_renovar_cierra_las_cuotas_del_prestamo_anterior(admin_nuevo):
+    """Al renovar, el préstamo anterior no debe quedar con cuotas pendientes."""
+    from app.core.database import SessionLocal
+    from app.models import Cuota, Prestamo
+
+    cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "900003", numero_cuotas=2, valor_cuota=100.0
+    )
+
+    resp = client.post(
+        "/api/prestamos/renovar",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "cliente_id": cliente_id,
+            "monto_prestado": 500.0,
+            "interes_porcentaje": 0.0,
+            "numero_cuotas": 2,
+            "frecuencia": "semanal",
+            "cobrar_cartulina": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+    db = SessionLocal()
+    try:
+        pendientes = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id == prestamo_id, Cuota.pagada == False)
+            .count()
+        )
+        assert pendientes == 0
+        anterior = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+        assert anterior.pagado is True
+        assert anterior.deuda_restante == 0
+    finally:
+        db.close()

@@ -7,6 +7,7 @@ from sqlalchemy.sql import func
 
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
+from app.core.prestamos import cerrar_cuotas_pendientes, recalcular_deuda_prestamo
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -102,7 +103,10 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
                 "mensaje": f"Sumado ${prestamo.monto_prestado} a deuda existente"
             }
         
-        # Refinanciación: nuevo préstamo cancela el anterior
+        # Refinanciación: nuevo préstamo cancela el anterior.
+        # Las cuotas pendientes del anterior quedan saldadas porque su deuda
+        # se absorbe en el préstamo nuevo.
+        cerrar_cuotas_pendientes(db, prestamo_activo)
         prestamo_activo.pagado = True
         prestamo_activo.fecha_finalizacion = datetime.utcnow()
         es_refinanciacion = True
@@ -195,8 +199,11 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
         Prestamo.pagado == False
     ).order_by(Prestamo.fecha_prestamo.desc()).first()
     
-    # Si hay un préstamo anterior, marcarlo como pagado
+    # Si hay un préstamo anterior, marcarlo como pagado.
+    # Sus cuotas pendientes quedan saldadas porque la deuda se absorbe en el
+    # préstamo nuevo; si no, el préstamo anterior seguiría contando como deuda.
     if prestamo_anterior:
+        cerrar_cuotas_pendientes(db, prestamo_anterior)
         prestamo_anterior.pagado = True
         prestamo_anterior.fecha_finalizacion = datetime.utcnow()
     

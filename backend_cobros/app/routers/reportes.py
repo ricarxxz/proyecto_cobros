@@ -7,6 +7,7 @@ from sqlalchemy.sql import func
 
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
+from app.core.prestamos import deuda_pendiente
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -26,15 +27,20 @@ def reporte_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
     prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == cliente_id).all()
     
     historial = []
+    pendientes_por_prestamo = {}
     for prestamo in prestamos:
         cuotas = db.query(Cuota).filter(Cuota.prestamo_id == prestamo.id).all()
         pagos = db.query(PagoCuota).filter(PagoCuota.prestamo_id == prestamo.id).order_by(PagoCuota.fecha_pago).all()
+        pendiente = round(sum(
+            (c.valor_pendiente or 0.0) for c in cuotas if not c.pagada
+        ), 2)
+        pendientes_por_prestamo[prestamo.id] = pendiente
         historial.append({
             "prestamo_id": prestamo.id,
             "monto_prestado": prestamo.monto_prestado,
             "total_deuda": prestamo.total_deuda,
-            "deuda_restante": prestamo.deuda_restante,
-            "pagado": prestamo.pagado,
+            "deuda_restante": pendiente,
+            "pagado": pendiente <= 0,
             "fecha_prestamo": prestamo.fecha_prestamo,
             "frecuencia": prestamo.frecuencia or "semanal",
             "cuotas": [{
@@ -70,8 +76,14 @@ def reporte_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
         "historial_prestamos": historial,
         "resumen": {
             "total_prestamos": len(prestamos),
-            "prestamos_completos": sum(1 for p in prestamos if p.pagado),
-            "deuda_total": sum(p.deuda_restante for p in prestamos if not p.pagado),
-            "prestamos_atrasados": sum(1 for p in prestamos if not p.pagado and any(c.atrasada for c in db.query(Cuota).filter(Cuota.prestamo_id == p.id).all()))
+            "prestamos_completos": sum(
+                1 for p in prestamos if pendientes_por_prestamo.get(p.id, 0) <= 0
+            ),
+            "deuda_total": round(sum(pendientes_por_prestamo.values()), 2),
+            "prestamos_atrasados": sum(
+                1 for p in prestamos
+                if pendientes_por_prestamo.get(p.id, 0) > 0
+                and any(c.atrasada for c in db.query(Cuota).filter(Cuota.prestamo_id == p.id).all())
+            )
         }
     }

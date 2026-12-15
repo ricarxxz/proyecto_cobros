@@ -73,6 +73,17 @@ def create_app() -> FastAPI:
     def inicio():
         return {"mensaje": "Servidor de Cobros Activo", "version": "1.0.2"}
 
+    @api.get("/ping")
+    @api.head("/ping")
+    def ping():
+        """Keep-alive: endpoint vacio para un cron que evita que Render apague el servicio.
+
+        Render apaga las instancias gratuitas tras unos minutos sin tráfico.
+        Llamar a este endpoint cada 10 minutos con un cron externo (por ejemplo
+        cron-job.org) mantiene el servicio encendido.
+        """
+        return {"status": "ok"}
+
     return api
 
 

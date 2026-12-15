@@ -7,6 +7,7 @@ from sqlalchemy.sql import func
 
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
+from app.core.prestamos import deuda_pendiente, recalcular_deuda_prestamo
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -245,11 +246,7 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
     db.commit()
 
     if total_pagado > 0:
-        nuevo_prestamo.deuda_restante = max(0, round(total_deuda - total_pagado, 2))
-        if nuevo_prestamo.deuda_restante == 0:
-            nuevo_prestamo.pagado = True
-            nuevo_prestamo.fecha_finalizacion = datetime.utcnow()
-        db.commit()
+        recalcular_deuda_prestamo(db, nuevo_prestamo)
 
     db.refresh(nuevo_prestamo)
 
@@ -341,11 +338,11 @@ def obtener_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
     
     verificar_acceso_cliente(db, cliente, current_user)
 
-    # Obtener préstamos activos del cliente
-    prestamos_activos = db.query(Prestamo).filter(
-        Prestamo.cliente_id == cliente_id,
-        Prestamo.pagado == False
-    ).all()
+    # Obtener préstamos activos del cliente (los que tienen cuotas por pagar)
+    prestamos_activos = [
+        p for p in db.query(Prestamo).filter(Prestamo.cliente_id == cliente_id).all()
+        if deuda_pendiente(db, p) > 0
+    ]
     
     return {
         "cliente": {
@@ -406,11 +403,8 @@ def clientes_por_dia(dia: str, trabajador_id: int = None, current_user: Usuario 
 
     result = []
     for c in clientes:
-        prestamos = db.query(Prestamo).filter(
-            Prestamo.cliente_id == c.id,
-            Prestamo.pagado == False
-        ).all()
-        deuda_total = sum(p.deuda_restante for p in prestamos)
+        prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == c.id).all()
+        deuda_total = round(sum(deuda_pendiente(db, p) for p in prestamos), 2)
         result.append({
             "id": c.id,
             "nombres": c.nombres,

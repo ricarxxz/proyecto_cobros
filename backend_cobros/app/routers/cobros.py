@@ -7,6 +7,7 @@ from sqlalchemy.sql import func
 
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
+from app.core.prestamos import recalcular_deuda_prestamo
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -95,16 +96,10 @@ def registrar_pago(pago: PagoCuotaRegistro, current_user: Usuario = Depends(get_
             siguiente.valor_cuota = round(siguiente.valor_cuota + falta, 2)
             siguiente.valor_pendiente = round(siguiente.valor_pendiente + falta, 2)
 
-    # Recalcular deuda real desde las cuotas pendientes
-    total_pendiente = db.query(func.coalesce(func.sum(Cuota.valor_pendiente), 0)).filter(
-        Cuota.prestamo_id == prestamo.id,
-        Cuota.pagada == False
-    ).scalar()
-    prestamo.deuda_restante = round(float(total_pendiente), 2)
-
-    if prestamo.deuda_restante == 0:
-        prestamo.pagado = True
-        prestamo.fecha_finalizacion = datetime.utcnow()
+    # Recalcular deuda real desde las cuotas pendientes.
+    # No se usa SUM sobre la BD porque la sesión tiene autoflush=False y
+    # devolvería el valor anterior al pago.
+    recalcular_deuda_prestamo(db, prestamo)
     
     # Registrar ingreso del día
     ingreso = db.query(IngresoDia).filter(
@@ -190,13 +185,7 @@ def gestionar_cuota_cobros(cuota_id: int, accion: str, nuevo_porcentaje: float =
         cuota.valor_pendiente = 0
         cuota.valor_pagado = 0
         cuota.pagada = True
-        total_pendiente = db.query(func.coalesce(func.sum(Cuota.valor_pendiente), 0)).filter(
-            Cuota.prestamo_id == prestamo.id, Cuota.pagada == False
-        ).scalar()
-        prestamo.deuda_restante = round(float(total_pendiente), 2)
-        if prestamo.deuda_restante == 0:
-            prestamo.pagado = True
-            prestamo.fecha_finalizacion = datetime.utcnow()
+        recalcular_deuda_prestamo(db, prestamo)
         db.commit()
         return {"status": "success", "mensaje": f"Cuota #{cuota.numero_cuota} pasada a la cuota #{siguiente.numero_cuota}"}
     
