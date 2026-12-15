@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 
@@ -428,3 +429,67 @@ def test_plantilla_correo_html():
     texto = _texto_plano("Ana", "123456", 15)
     assert "123456" in texto
     assert "15 minutos" in texto
+
+
+def test_envio_correo_usa_api_brevo(monkeypatch):
+    import app.services.email as email_module
+
+    capturadas = {}
+
+    class _Respuesta:
+        status = 201
+
+        def read(self):
+            return b'{"messageId":"<abc@brevo>"}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(peticion, timeout=None):
+        capturadas["url"] = peticion.full_url
+        capturadas["headers"] = {k.lower(): v for k, v in peticion.headers.items()}
+        capturadas["payload"] = json.loads(peticion.data.decode("utf-8"))
+        return _Respuesta()
+
+    monkeypatch.setattr(email_module, "BREVO_API_KEY", "clave-de-prueba")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_USER", "")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_PASSWORD", "")
+    monkeypatch.setattr(email_module, "EMAIL_FROM", "remitente@example.com")
+    monkeypatch.setattr(email_module, "urlopen", _fake_urlopen)
+
+    email_module.enviar_correo(
+        "destino@example.com", "Asunto", "texto plano", "<p>html</p>"
+    )
+
+    assert capturadas["url"].startswith("https://api.brevo.com")
+    assert capturadas["headers"]["api-key"] == "clave-de-prueba"
+    assert capturadas["payload"]["to"][0]["email"] == "destino@example.com"
+    assert capturadas["payload"]["sender"]["email"] == "remitente@example.com"
+    assert capturadas["payload"]["subject"] == "Asunto"
+    assert capturadas["payload"]["text"] == "texto plano"
+    assert capturadas["payload"]["html"] == "<p>html</p>"
+
+
+def test_envio_correo_sin_configuracion(monkeypatch):
+    import app.services.email as email_module
+
+    monkeypatch.setattr(email_module, "BREVO_API_KEY", "")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_USER", "")
+    monkeypatch.setattr(email_module, "BREVO_SMTP_PASSWORD", "")
+    monkeypatch.setattr(email_module, "EMAIL_FROM", "remitente@example.com")
+
+    with pytest.raises(email_module.EmailConfigurationError):
+        email_module.enviar_correo("destino@example.com", "Asunto", "texto")
+
+
+def test_envio_correo_sin_remitente(monkeypatch):
+    import app.services.email as email_module
+
+    monkeypatch.setattr(email_module, "BREVO_API_KEY", "clave-de-prueba")
+    monkeypatch.setattr(email_module, "EMAIL_FROM", "")
+
+    with pytest.raises(email_module.EmailConfigurationError):
+        email_module.enviar_correo("destino@example.com", "Asunto", "texto")

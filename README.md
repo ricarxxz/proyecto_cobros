@@ -411,6 +411,7 @@ Configura en el panel de Render (no subas el archivo `.env`):
 - `SECRET_KEY` (clave larga y aleatoria; si falta se usa una por defecto insegura)
 - `CORS_ORIGINS` (o `*`)
 - `PYTHON_VERSION=3.12.9` (Render ignora `runtime.txt`; el repo incluye `.python-version`)
+- `BREVO_API_KEY` (clave de la API de Brevo; **es la que funciona en Render**)
 - `BREVO_SMTP_HOST=smtp-relay.brevo.com`
 - `BREVO_SMTP_PORT=587`
 - `BREVO_SMTP_USER` (usuario SMTP de Brevo)
@@ -419,10 +420,14 @@ Configura en el panel de Render (no subas el archivo `.env`):
 - `EMAIL_FROM_NAME=Sistema de Cobros`
 - `RESET_CODE_TTL_MINUTES=15`
 
-> Si faltan las variables de Brevo, `forgot-password` sigue respondiendo 200 por seguridad,
-> pero no envía nada y el log muestra `Faltan BREVO_SMTP_USER, BREVO_SMTP_PASSWORD o EMAIL_FROM`.
-> El remitente de `EMAIL_FROM` debe estar verificado en Brevo; de lo contrario el correo puede
-> rebotar o caer en spam.
+> **Render no permite conexiones SMTP salientes** (el puerto 587 da `TimeoutError`), por eso el
+> backend envía por la **API HTTPS de Brevo** (`https://api.brevo.com/v3/smtp/email`, puerto 443).
+> La clave se obtiene en Brevo → *SMTP & API* → *API Keys* → *v3 API key*. Si no hay
+> `BREVO_API_KEY`, el código cae al envío por SMTP (útil en local, bloqueado en Render).
+>
+> Si el remitente de `EMAIL_FROM` es un `@gmail.com`, Gmail puede dejar el correo en spam:
+> `gmail.com` publica SPF y DMARC que no incluyen a Brevo. Lo ideal es un dominio propio con
+> SPF y DKIM configurados en Brevo.
 
 Notas del driver de PostgreSQL:
 

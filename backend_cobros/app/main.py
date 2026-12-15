@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import (
+    BREVO_API_KEY,
     BREVO_SMTP_PASSWORD,
     BREVO_SMTP_USER,
     CORS_ORIGINS,
@@ -42,10 +43,10 @@ logger = logging.getLogger(__name__)
 def create_app() -> FastAPI:
     init_db()
 
-    if not (BREVO_SMTP_USER and BREVO_SMTP_PASSWORD and EMAIL_FROM):
+    if not (BREVO_API_KEY or (BREVO_SMTP_USER and BREVO_SMTP_PASSWORD)) or not EMAIL_FROM:
         logger.warning(
-            "Correo no configurado: faltan BREVO_SMTP_USER, "
-            "BREVO_SMTP_PASSWORD o EMAIL_FROM. "
+            "Correo no configurado: falta BREVO_API_KEY (recomendado en Render) "
+            "o BREVO_SMTP_USER/BREVO_SMTP_PASSWORD, y EMAIL_FROM. "
             "La recuperación de contraseña no podrá enviar correos."
         )
 
