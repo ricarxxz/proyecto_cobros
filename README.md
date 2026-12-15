@@ -410,3 +410,10 @@ Configura en el panel de Render (no subas el archivo `.env`):
 - `DATABASE_URL`
 - `SECRET_KEY` (clave larga y aleatoria; si falta se usa una por defecto insegura)
 - `CORS_ORIGINS` (o `*`)
+- `PYTHON_VERSION=3.12.9` (Render ignora `runtime.txt`; el repo incluye `.python-version`)
+
+Notas del driver de PostgreSQL:
+
+- `SQLAlchemy 2.1` usa `psycopg` (versión 3) por defecto para URLs `postgresql://`; por eso
+  `requirements.txt` incluye `psycopg[binary]`.
+- Si prefieres `psycopg2`, cambia la URL a `postgresql+psycopg2://...`.
