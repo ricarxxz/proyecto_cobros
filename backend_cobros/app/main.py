@@ -1,8 +1,15 @@
 """Punto de entrada de la aplicación FastAPI."""
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import CORS_ORIGINS
+from app.core.config import (
+    BREVO_SMTP_PASSWORD,
+    BREVO_SMTP_USER,
+    CORS_ORIGINS,
+    EMAIL_FROM,
+)
 from app.core.database import init_db
 from app.routers import (
     admin_clientes,
@@ -29,8 +36,18 @@ _ROUTERS = (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 def create_app() -> FastAPI:
     init_db()
+
+    if not (BREVO_SMTP_USER and BREVO_SMTP_PASSWORD and EMAIL_FROM):
+        logger.warning(
+            "Correo no configurado: faltan BREVO_SMTP_USER, "
+            "BREVO_SMTP_PASSWORD o EMAIL_FROM. "
+            "La recuperación de contraseña no podrá enviar correos."
+        )
 
     api = FastAPI(
         title="Sistema de Cobros",

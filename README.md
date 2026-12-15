@@ -411,6 +411,18 @@ Configura en el panel de Render (no subas el archivo `.env`):
 - `SECRET_KEY` (clave larga y aleatoria; si falta se usa una por defecto insegura)
 - `CORS_ORIGINS` (o `*`)
 - `PYTHON_VERSION=3.12.9` (Render ignora `runtime.txt`; el repo incluye `.python-version`)
+- `BREVO_SMTP_HOST=smtp-relay.brevo.com`
+- `BREVO_SMTP_PORT=587`
+- `BREVO_SMTP_USER` (usuario SMTP de Brevo)
+- `BREVO_SMTP_PASSWORD` (clave SMTP de Brevo)
+- `EMAIL_FROM` (remitente verificado en Brevo)
+- `EMAIL_FROM_NAME=Sistema de Cobros`
+- `RESET_CODE_TTL_MINUTES=15`
+
+> Si faltan las variables de Brevo, `forgot-password` sigue respondiendo 200 por seguridad,
+> pero no envía nada y el log muestra `Faltan BREVO_SMTP_USER, BREVO_SMTP_PASSWORD o EMAIL_FROM`.
+> El remitente de `EMAIL_FROM` debe estar verificado en Brevo; de lo contrario el correo puede
+> rebotar o caer en spam.
 
 Notas del driver de PostgreSQL:
 

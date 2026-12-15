@@ -82,6 +82,8 @@ def enviar_correo(destino: str, asunto: str, texto: str, html: str | None = None
             smtp.login(BREVO_SMTP_USER, BREVO_SMTP_PASSWORD)
             smtp.send_message(mensaje)
 
+    logger.info("Correo enviado a %s con asunto %r", destino, asunto)
+
 
 def enviar_codigo_recuperacion(
     destino: str,

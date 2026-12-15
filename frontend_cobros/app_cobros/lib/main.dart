@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'colors.dart';
 import 'app_styles.dart';
 import 'api_client.dart';
@@ -709,6 +710,10 @@ class RecuperarPasswordScreen extends StatefulWidget {
 }
 
 class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
+  static const _resetEmailKey = 'reset_email_pendiente';
+  static const _resetEnviadoKey = 'reset_enviado_en';
+  static const _resetTtl = Duration(minutes: 15);
+
   final _emailController = TextEditingController();
   final _codigoController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -718,6 +723,43 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
   bool _isLoading = false;
   bool _obscure = true;
   String _email = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _restaurarRecuperacion();
+  }
+
+  Future<void> _restaurarRecuperacion() async {
+    final prefs = await SharedPreferences.getInstance();
+    final email = prefs.getString(_resetEmailKey) ?? '';
+    final enviadoEn = DateTime.tryParse(prefs.getString(_resetEnviadoKey) ?? '');
+    if (email.isEmpty || enviadoEn == null) return;
+
+    if (DateTime.now().difference(enviadoEn) > _resetTtl) {
+      await _limpiarRecuperacion();
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _email = email;
+      _emailController.text = email;
+      _paso = 1;
+    });
+  }
+
+  Future<void> _guardarRecuperacion(String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_resetEmailKey, email);
+    await prefs.setString(_resetEnviadoKey, DateTime.now().toIso8601String());
+  }
+
+  Future<void> _limpiarRecuperacion() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_resetEmailKey);
+    await prefs.remove(_resetEnviadoKey);
+  }
 
   @override
   void dispose() {
@@ -766,6 +808,8 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
       );
       if (!mounted) return;
       if (response.statusCode == 200) {
+        await _guardarRecuperacion(email);
+        if (!mounted) return;
         setState(() {
           _email = email;
           _paso = 1;
@@ -841,6 +885,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
             ],
           ),
         );
+        await _limpiarRecuperacion();
         if (mounted) Navigator.pop(context);
       } else {
         _mostrar(
@@ -889,7 +934,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   Text(
                     _paso == 0
                         ? 'Escribe tu correo y te enviaremos un código de 6 dígitos.'
-                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña.',
+                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña. Si no lo ves, revisa la carpeta de spam.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,
@@ -1036,12 +1081,18 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
             TextButton(
               onPressed: _isLoading
                   ? null
-                  : () => setState(() {
+                  : () async {
+                      await _limpiarRecuperacion();
+                      if (!mounted) return;
+                      setState(() {
                         _paso = 0;
+                        _email = '';
+                        _emailController.clear();
                         _codigoController.clear();
                         _passwordController.clear();
                         _password2Controller.clear();
-                      }),
+                      });
+                    },
               child: const Text('Usar otro correo'),
             ),
           ],
