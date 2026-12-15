@@ -1,9 +1,38 @@
 import 'package:flutter/material.dart';
 
+/// Paleta y estilos tomados del mockup "Remix Tu Cobro".
+class AppColors {
+  static const Color fondo = Color(0xFFF4F6FA);
+  static const Color header = Color(0xFF3B82F6);
+  static const Color headerRutas = Color(0xFF261742);
+  static const Color drawerHeader = Color(0xFF4E6893);
+  static const Color morado = Color(0xFF6B3FA0);
+  static const Color moradoOscuro = Color(0xFF593287);
+  static const Color moradoClaro = Color(0xFF261742);
+  static const Color azulMedio = Color(0xFF44618E);
+  static const Color verde = Color(0xFF43A047);
+  static const Color verdeOscuro = Color(0xFF388E3C);
+  static const Color rojo = Color(0xFFE53935);
+  static const Color ambar = Color(0xFF8E24AA);
+  static const Color celeste = Color(0xFFBBDDF7);
+  static const Color texto = Color(0xFF0F172A);
+  static const Color borde = Color(0xFFE2E8F0);
+}
+
+/// Estilo de números con cifras tabulares (como en el mockup).
+class Tabular {
+  const Tabular._();
+
+  static const TextStyle mono = TextStyle(
+    fontFeatures: [FontFeature.tabularFigures()],
+    fontWeight: FontWeight.w700,
+  );
+}
+
 /// Tema visual centralizado de la app.
 class AppTheme {
   static const Color seed = Colors.blueAccent;
-  static const Color background = Color(0xFFF4F6FB);
+  static const Color background = AppColors.fondo;
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(seedColor: seed);
@@ -11,7 +40,7 @@ class AppTheme {
 
     OutlineInputBorder border(Color color, [double width = 1]) {
       return OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: color, width: width),
       );
     }
@@ -19,16 +48,17 @@ class AppTheme {
     return base.copyWith(
       scaffoldBackgroundColor: background,
       appBarTheme: AppBarTheme(
-        backgroundColor: scheme.primary,
-        foregroundColor: scheme.onPrimary,
+        backgroundColor: AppColors.header,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 1,
         centerTitle: false,
-        iconTheme: IconThemeData(color: scheme.onPrimary),
-        titleTextStyle: TextStyle(
-          fontSize: 19,
+        toolbarHeight: 56,
+        iconTheme: const IconThemeData(color: Colors.white),
+        titleTextStyle: const TextStyle(
+          fontSize: 18,
           fontWeight: FontWeight.w600,
-          color: scheme.onPrimary,
+          color: Colors.white,
         ),
       ),
       cardTheme: CardThemeData(
@@ -36,20 +66,20 @@ class AppTheme {
         elevation: 0,
         margin: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: AppColors.borde),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        border: border(scheme.outlineVariant),
-        enabledBorder: border(scheme.outlineVariant),
-        disabledBorder: border(scheme.outlineVariant),
-        focusedBorder: border(scheme.primary, 2),
-        errorBorder: border(scheme.error),
-        focusedErrorBorder: border(scheme.error, 2),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        border: border(AppColors.borde),
+        enabledBorder: border(AppColors.borde),
+        disabledBorder: border(AppColors.borde),
+        focusedBorder: border(AppColors.morado, 2),
+        errorBorder: border(AppColors.rojo),
+        focusedErrorBorder: border(AppColors.rojo, 2),
         labelStyle: TextStyle(color: scheme.onSurfaceVariant),
         prefixIconColor: scheme.onSurfaceVariant,
       ),
@@ -60,12 +90,12 @@ class AppTheme {
           disabledBackgroundColor: scheme.primary.withValues(alpha: 0.4),
           disabledForegroundColor: scheme.onPrimary.withValues(alpha: 0.85),
           minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -73,7 +103,7 @@ class AppTheme {
           foregroundColor: scheme.primary,
           minimumSize: const Size(0, 46),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
           side: BorderSide(color: scheme.primary.withValues(alpha: 0.5)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
@@ -114,11 +144,11 @@ class AppTheme {
       listTileTheme: ListTileThemeData(
         iconColor: scheme.primary,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: scheme.outlineVariant.withValues(alpha: 0.6),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.borde,
         space: 1,
         thickness: 1,
       ),
@@ -126,7 +156,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
         ),
-        side: BorderSide(color: scheme.outlineVariant),
+        side: const BorderSide(color: AppColors.borde),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
       floatingActionButtonTheme: FloatingActionButtonThemeData(

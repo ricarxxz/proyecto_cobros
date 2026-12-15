@@ -187,6 +187,33 @@ cd backend_cobros
 El script recalcula cada préstamo desde sus cuotas y cierra las cuotas huérfanas de los préstamos
 renovados o refinanciados.
 
+### Interés de mora y plan de pagos
+
+Cuando una cuota está vencida hay dos acciones (pestaña "Vencidas"):
+
+- **Rodar cuota**: solo mueve la fecha de vencimiento, **no cobra interés**.
+- **Aplicar interés**: aplica el porcentaje indicado (20% por defecto) **sobre todo lo que el
+  cliente debe hasta el momento** y después pregunta **en cuántas cuotas, con qué frecuencia y
+  qué día de la semana** va a pagar. Ejemplo: debe 100.000, se aplica 20% → debe 120.000, en 2
+  cuotas semanales los lunes.
+
+Las cuotas pendientes que se reemplazan quedan con `estado='sustituida'` (no se borran, para no
+perder pagos parciales) y cada aplicación queda registrada en la tabla `intereses_mora`.
+
+Endpoints:
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| POST | `/api/cobros/simular-interes-mora` | Devuelve el plan (deuda actual, interés, nuevo total y fechas) sin escribir nada |
+| POST | `/api/cobros/aplicar-interes-mora` | Aplica el interés y reemplaza las cuotas pendientes por el plan |
+
+### Historial de préstamos por cliente
+
+En "Administrar Clientes" el botón de color papel abre el historial del cliente: la lista de sus
+préstamos con su deuda y progreso, y desde ahí se entra al detalle de cada préstamo (cuotas,
+pagos e intereses aplicados). El backend ya devuelve ese detalle en
+`GET /api/reportes/cliente/{id}` (`historial_prestamos[]` con `cuotas[]` y `pagos[]` por préstamo).
+
 ---
 
 ## Frontend

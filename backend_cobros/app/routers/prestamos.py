@@ -11,7 +11,12 @@ from app.core.prestamos import cerrar_cuotas_pendientes, recalcular_deuda_presta
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+from app.utils.helpers import (
+    _coerce_bool,
+    calcular_cartulina,
+    calcular_fecha_vencimiento,
+    ruta_por_frecuencia,
+)
 
 router = APIRouter()
 @router.post("/api/prestamos/crear")
@@ -127,7 +132,10 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
         deuda_restante=total_deuda,
         interes_porcentaje=prestamo.interes_porcentaje,
         valor_cartulina=valor_cartulina,
-        frecuencia=prestamo.frecuencia
+        frecuencia=prestamo.frecuencia,
+        ruta=cliente.ruta or ruta_por_frecuencia(
+            prestamo.frecuencia, cliente.dia_cobro
+        ),
     )
     db.add(nuevo_prestamo)
     db.commit()

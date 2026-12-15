@@ -22,6 +22,7 @@ from app.routers import (
     desarrollador,
     prestamos,
     reportes,
+    rutas,
 )
 
 _ROUTERS = (
@@ -34,6 +35,7 @@ _ROUTERS = (
     cobros,
     caja,
     reportes,
+    rutas,
 )
 
 

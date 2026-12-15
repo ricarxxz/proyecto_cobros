@@ -94,6 +94,65 @@ class GestionCuotaVencidaRequest(BaseModel):
     frecuencia: Optional[str] = None
 
 
+class PlanInteresMora(BaseModel):
+    """Datos para aplicar interés de mora y replanificar el pago."""
+
+    prestamo_id: int
+    porcentaje: float = 20.0
+    numero_cuotas: int = 2
+    frecuencia: str = "semanal"
+    dia_semana: str = "lunes"
+
+
+class ClienteRegistroRapido(BaseModel):
+    """Paso 1 del registro: solo los datos del cliente (sin préstamo)."""
+
+    nombres: str
+    cedula: str
+    telefono: str
+    direccion: Optional[str] = None
+    barrio: Optional[str] = None
+    notas: Optional[str] = None
+    frecuencia: str = "semanal"
+    dia_cobro: str = "lunes"
+    es_cliente_anterior: bool = False
+
+
+class PagoCuotaRegistroV2(BaseModel):
+    """Cobro de una cuota: cuota, abono o liquidación."""
+
+    cuota_id: int
+    cantidad_pagada: float
+    tipo: str = "cuota"
+    cartulina: float = 0.0
+    nota: Optional[str] = None
+
+
+class GastoDiaRegistroV2(BaseModel):
+    """Gasto del día, con categoría y ruta."""
+
+    concepto: str
+    valor: float
+    categoria: Optional[str] = None
+    ruta: Optional[str] = None
+    fecha: Optional[date] = None
+
+
+class PerfilActualizacion(BaseModel):
+    """Actualización del perfil del usuario."""
+
+    nombre: Optional[str] = None
+    telefono: Optional[str] = None
+    avatar_url: Optional[str] = None
+
+
+class CambioPasswordPropio(BaseModel):
+    """Cambio de contraseña del propio usuario."""
+
+    password_actual: str
+    password_nueva: str
+
+
 class GastoDiaRegistro(BaseModel):
     concepto: str
     valor: float

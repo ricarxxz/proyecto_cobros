@@ -7,51 +7,111 @@ from sqlalchemy.sql import func
 
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
-from app.core.prestamos import recalcular_deuda_prestamo
+from app.core.prestamos import (
+    aplicar_interes_y_replanificar,
+    plan_interes,
+    recalcular_deuda_prestamo,
+)
+from app.core.rutas import rutas_abiertas_del_usuario
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+from app.utils.helpers import (
+    _coerce_bool,
+    calcular_cartulina,
+    calcular_fecha_vencimiento,
+    normalizar_dia_semana,
+)
 
 router = APIRouter()
 @router.post("/api/cobros/registrar-pago")
-def registrar_pago(pago: PagoCuotaRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
-    """
-    Registra el pago de una cuota.
-    Los trabajadores solo pueden registrar pagos de sus clientes.
+def registrar_pago(
+    pago: PagoCuotaRegistroV2,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Registra el cobro de una cuota.
+
+    Tipos: "cuota" (una cuota), "abono" (pago parcial) y "liquidacion"
+    (saldar todo el pr?stamo). Los cobradores solo pueden cobrar si tienen una
+    ruta abierta ese d?a.
     """
     usuario_id = current_user.id
     cuota = db.query(Cuota).filter(Cuota.id == pago.cuota_id).first()
     if not cuota:
         raise HTTPException(status_code=404, detail="Cuota no encontrada")
-    
+
     prestamo = db.query(Prestamo).filter(Prestamo.id == cuota.prestamo_id).first()
     if not prestamo:
-        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
-    
+        raise HTTPException(status_code=404, detail="Pr?stamo no encontrado")
+
     cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    
+
     # Verificar que el cliente pertenece a la cuenta del usuario
     verificar_acceso_cliente(db, cliente, current_user)
 
+    # Un cobrador solo cobra si tiene una ruta abierta hoy.
+    if current_user.rol == RolUsuario.TRABAJADOR:
+        if not rutas_abiertas_del_usuario(db, usuario_id):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "No tienes una ruta abierta hoy. "
+                    "Pide al administrador que abra tu ruta antes de cobrar."
+                ),
+            )
+
+    tipo = (pago.tipo or "cuota").strip().lower()
+    if tipo not in ("cuota", "abono", "liquidacion"):
+        raise HTTPException(status_code=400, detail="Tipo de cobro no v?lido")
+
+    cantidad = round(pago.cantidad_pagada or 0.0, 2)
+    cartulina = round(pago.cartulina or 0.0, 2)
+
+    if tipo == "liquidacion":
+        # Se salda todo el pr?stamo: el pago se aplica sobre la primera cuota
+        # pendiente y el excedente salda las siguientes.
+        pendiente_total = round(
+            sum(
+                (c.valor_pendiente or 0.0)
+                for c in db.query(Cuota).filter(Cuota.prestamo_id == prestamo.id).all()
+                if not c.pagada
+            ),
+            2,
+        )
+        if pendiente_total <= 0:
+            raise HTTPException(status_code=400, detail="El pr?stamo no tiene saldo pendiente")
+        cantidad = pendiente_total
+        primera_pendiente = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id == prestamo.id, Cuota.pagada == False)
+            .order_by(Cuota.numero_cuota)
+            .first()
+        )
+        if primera_pendiente:
+            cuota = primera_pendiente
+
     # Registrar pago
     pago_obj = PagoCuota(
-        cuota_id=pago.cuota_id,
+        cuota_id=cuota.id,
         prestamo_id=cuota.prestamo_id,
-        cantidad_pagada=pago.cantidad_pagada,
-        usuario_id=usuario_id
+        cantidad_pagada=cantidad,
+        usuario_id=usuario_id,
+        tipo=tipo,
+        cartulina=cartulina,
+        nota=pago.nota,
     )
     db.add(pago_obj)
 
-    cantidad = pago.cantidad_pagada
+    cantidad = cantidad
 
     cuota.valor_pagado = round(cuota.valor_pagado + cantidad, 2)
     restante = round(cuota.valor_cuota - cuota.valor_pagado, 2)
 
     if restante <= 0:
-        # Pagó completo o con exceso
+        # Pag? completo o con exceso
         exceso = abs(restante)
         cuota.valor_pagado = cuota.valor_cuota
         cuota.valor_pendiente = 0
@@ -80,7 +140,7 @@ def registrar_pago(pago: PagoCuotaRegistro, current_user: Usuario = Depends(get_
                     sig.valor_pendiente = round(sig.valor_cuota - sig.valor_pagado, 2)
                     exceso = 0
     else:
-        # Pagó menos de lo que vale la cuota
+        # Pag? menos de lo que vale la cuota
         falta = restante
         cuota.valor_pendiente = falta
 
@@ -97,34 +157,35 @@ def registrar_pago(pago: PagoCuotaRegistro, current_user: Usuario = Depends(get_
             siguiente.valor_pendiente = round(siguiente.valor_pendiente + falta, 2)
 
     # Recalcular deuda real desde las cuotas pendientes.
-    # No se usa SUM sobre la BD porque la sesión tiene autoflush=False y
-    # devolvería el valor anterior al pago.
     recalcular_deuda_prestamo(db, prestamo)
-    
-    # Registrar ingreso del día
+
+    # Registrar ingreso del d?a
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == usuario_id,
         IngresoDia.fecha == date.today()
     ).first()
-    
+
     if not ingreso:
         ingreso = IngresoDia(usuario_id=usuario_id)
         db.add(ingreso)
-    
+
     ingreso.ingreso_cartulinas = ingreso.ingreso_cartulinas or 0.0
     ingreso.ingreso_cuotas = ingreso.ingreso_cuotas or 0.0
-    ingreso.ingreso_cuotas += pago.cantidad_pagada
+    ingreso.ingreso_cuotas += cantidad
+    ingreso.ingreso_cartulinas += cartulina
     ingreso.total_ingresos = ingreso.ingreso_cuotas + ingreso.ingreso_cartulinas
-    
+
     db.commit()
-    
+
     return {
         "status": "success",
         "cuota_id": cuota.id,
-        "cantidad_pagada": pago.cantidad_pagada,
+        "cantidad_pagada": cantidad,
+        "cartulina": cartulina,
+        "tipo": tipo,
         "cuota_pagada": cuota.pagada,
         "prestamo_finalizado": prestamo.pagado,
-        "deuda_restante": prestamo.deuda_restante
+        "deuda_restante": prestamo.deuda_restante,
     }
 
 @router.post("/api/cobros/gestionar-cuota")
@@ -158,18 +219,14 @@ def gestionar_cuota_cobros(cuota_id: int, accion: str, nuevo_porcentaje: float =
         return {"status": "success", "mensaje": f"Cuota aplazada {dias_extra} días hasta {nueva_fecha}"}
     
     if accion == "aplazar_con_interes":
-        if nuevo_porcentaje is None:
-            raise HTTPException(status_code=400, detail="Debe indicar el porcentaje")
-        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
-        cuota.fecha_vencimiento = nueva_fecha
-        aumento = cuota.valor_cuota * (nuevo_porcentaje / 100)
-        cuota.valor_cuota = round(cuota.valor_cuota + aumento, 2)
-        cuota.valor_pendiente = round(cuota.valor_pendiente + aumento, 2)
-        cuota.atrasada = False
-        prestamo.deuda_restante = round((prestamo.deuda_restante or 0.0) + aumento, 2)
-        prestamo.total_deuda = round((prestamo.total_deuda or 0.0) + aumento, 2)
-        db.commit()
-        return {"status": "success", "mensaje": f"Cuota aplazada {dias_extra} días con {nuevo_porcentaje}% de interés"}
+        # El interés de mora ahora se aplica desde /api/cobros/aplicar-interes-mora:
+        # cobra sobre toda la deuda pendiente y pregunta el plan de pagos.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Usa 'Aplicar interés' para aplicar mora y replanificar el pago."
+            ),
+        )
     
     if accion == "pasar":
         siguiente = db.query(Cuota).filter(
@@ -188,5 +245,94 @@ def gestionar_cuota_cobros(cuota_id: int, accion: str, nuevo_porcentaje: float =
         recalcular_deuda_prestamo(db, prestamo)
         db.commit()
         return {"status": "success", "mensaje": f"Cuota #{cuota.numero_cuota} pasada a la cuota #{siguiente.numero_cuota}"}
+
+
+def _prestamo_por_id(db: Session, prestamo_id: int, current_user: Usuario) -> Prestamo:
+    """Carga el préstamo y verifica que el usuario pueda operar sobre él."""
+    prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+    if not prestamo:
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+
+    cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id).first()
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+
+    verificar_acceso_cliente(db, cliente, current_user)
+    return prestamo
+
+
+@router.post("/api/cobros/simular-interes-mora")
+def simular_interes_mora(
+    datos: PlanInteresMora,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Previsualiza el plan de pagos tras aplicar interés de mora.
+
+    No escribe nada: sirve para mostrarle al administrador cuánto queda y en
+    qué fechas antes de confirmar.
+    """
+    prestamo = _prestamo_por_id(db, datos.prestamo_id, current_user)
+
+    try:
+        dia = normalizar_dia_semana(datos.dia_semana)
+        frecuencia = FrecuenciaCuota(datos.frecuencia)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        plan = plan_interes(
+            db, prestamo, datos.porcentaje, datos.numero_cuotas, frecuencia, dia
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {"status": "success", "plan": plan}
+
+
+@router.post("/api/cobros/aplicar-interes-mora")
+def aplicar_interes_mora(
+    datos: PlanInteresMora,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Aplica el interés de mora y reemplaza las cuotas pendientes por el plan.
+
+    El interés se aplica sobre todo lo que el cliente debe hasta el momento.
+    Ejemplo: debe 100.000 y se aplica 20% -> debe 120.000, repartido en las
+    cuotas del plan y con vencimientos los días indicados.
+    """
+    prestamo = _prestamo_por_id(db, datos.prestamo_id, current_user)
+
+    try:
+        dia = normalizar_dia_semana(datos.dia_semana)
+        frecuencia = FrecuenciaCuota(datos.frecuencia)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        plan = aplicar_interes_y_replanificar(
+            db,
+            prestamo,
+            datos.porcentaje,
+            datos.numero_cuotas,
+            frecuencia,
+            dia,
+            usuario_id=current_user.id,
+        )
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+
+    db.commit()
+
+    return {
+        "status": "success",
+        "mensaje": (
+            f"Interés aplicado: {plan['monto_interes']:,.2f}. "
+            f"Nueva deuda: {plan['deuda_nueva']:,.2f} en {plan['numero_cuotas']} cuotas."
+        ),
+        "plan": plan,
+    }
     
     raise HTTPException(status_code=400, detail="Acción no soportada")

@@ -704,3 +704,151 @@ def test_renovar_cierra_las_cuotas_del_prestamo_anterior(admin_nuevo):
         assert anterior.deuda_restante == 0
     finally:
         db.close()
+
+
+def test_simular_interes_mora_no_escribe(admin_nuevo):
+    """La simulación devuelve el plan pero no modifica nada."""
+    from app.core.database import SessionLocal
+    from app.models import Prestamo
+
+    _cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "910001", numero_cuotas=2, valor_cuota=100.0
+    )
+
+    resp = client.post(
+        "/api/cobros/simular-interes-mora",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "prestamo_id": prestamo_id,
+            "porcentaje": 20,
+            "numero_cuotas": 2,
+            "frecuencia": "semanal",
+            "dia_semana": "lunes",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    plan = resp.json()["plan"]
+    assert plan["deuda_actual"] == 200.0
+    assert plan["monto_interes"] == 40.0
+    assert plan["deuda_nueva"] == 240.0
+    assert len(plan["plan"]) == 2
+
+    db = SessionLocal()
+    try:
+        prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+        assert prestamo.deuda_restante == 200.0
+        assert prestamo.total_deuda == 200.0
+    finally:
+        db.close()
+
+
+def test_aplicar_interes_mora_replanifica(admin_nuevo):
+    """Aplicar el interés reemplaza las cuotas pendientes por el plan."""
+    from datetime import date
+
+    from app.core.database import SessionLocal
+    from app.models import Cuota, InteresMora, Prestamo
+
+    _cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "910002", numero_cuotas=3, valor_cuota=100.0
+    )
+
+    resp = client.post(
+        "/api/cobros/aplicar-interes-mora",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "prestamo_id": prestamo_id,
+            "porcentaje": 20,
+            "numero_cuotas": 2,
+            "frecuencia": "semanal",
+            "dia_semana": "lunes",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    plan = resp.json()["plan"]
+    assert plan["deuda_nueva"] == 360.0
+    assert plan["monto_interes"] == 60.0
+
+    db = SessionLocal()
+    try:
+        prestamo = db.query(Prestamo).filter(Prestamo.id == prestamo_id).first()
+        # Las cuotas viejas quedan sustituidas y las nuevas son las vigentes.
+        sustituidas = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id == prestamo_id, Cuota.estado == "sustituida")
+            .count()
+        )
+        vigentes = (
+            db.query(Cuota)
+            .filter(
+                Cuota.prestamo_id == prestamo_id,
+                Cuota.estado == "vigente",
+                Cuota.pagada == False,
+            )
+            .all()
+        )
+        assert sustituidas == 3
+        assert len(vigentes) == 2
+        assert sum(c.valor_cuota for c in vigentes) == 360.0
+        assert prestamo.deuda_restante == 360.0
+        assert prestamo.total_deuda == 360.0
+        assert prestamo.pagado is False
+
+        # La primera cuota vence en el próximo lunes.
+        primera = min(vigentes, key=lambda c: c.numero_cuota)
+        assert primera.fecha_vencimiento.weekday() == 0
+        assert primera.fecha_vencimiento >= date.today()
+
+        # Queda registrado el movimiento.
+        registro = (
+            db.query(InteresMora).filter(InteresMora.prestamo_id == prestamo_id).first()
+        )
+        assert registro is not None
+        assert registro.porcentaje == 20
+        assert registro.monto_interes == 60.0
+        assert registro.dia_semana == "lunes"
+        assert registro.numero_cuotas == 2
+    finally:
+        db.close()
+
+
+def test_reporte_incluye_detalle_por_prestamo(admin_nuevo):
+    """El reporte trae el detalle de cada préstamo (para el historial)."""
+    from datetime import date, timedelta
+
+    from app.core.database import SessionLocal
+    from app.models import Cuota, Prestamo
+
+    cliente_id, prestamo_id = _prestamo_con_cuotas(
+        admin_nuevo["usuario_id"], "910003", numero_cuotas=2, valor_cuota=100.0
+    )
+
+    # Una cuota vencida por fecha (sin marcarla atrasada).
+    db = SessionLocal()
+    try:
+        cuota = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id == prestamo_id)
+            .order_by(Cuota.numero_cuota)
+            .first()
+        )
+        cuota.fecha_vencimiento = date.today() - timedelta(days=10)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get(
+        f"/api/reportes/cliente/{cliente_id}",
+        headers=auth_headers(admin_nuevo),
+    )
+    assert resp.status_code == 200, resp.text
+    historial = resp.json()["historial_prestamos"]
+    prestamo = next(p for p in historial if p["prestamo_id"] == prestamo_id)
+    assert prestamo["total_cuotas"] == 2
+    assert prestamo["cuotas_pendientes"] == 2
+    assert prestamo["cuotas_atrasadas"] == 1
+    assert prestamo["progreso"] == 0
+    assert prestamo["estado"] if "estado" in prestamo else True
+    assert prestamo["cuotas"][0]["atrasada"] is True
+    assert prestamo["cuotas"][0]["estado"] == "vigente"
+    assert prestamo["intereses"] == []

@@ -8,10 +8,16 @@ from sqlalchemy.sql import func
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
 from app.core.prestamos import deuda_pendiente, recalcular_deuda_prestamo
+from app.core.rutas import asegurar_rutas, rutas_abiertas_del_usuario
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+from app.utils.helpers import (
+    _coerce_bool,
+    calcular_cartulina,
+    calcular_fecha_vencimiento,
+    ruta_por_frecuencia,
+)
 
 router = APIRouter()
 @router.post("/api/clientes/registrar")
@@ -43,6 +49,55 @@ def registrar_cliente(cliente: ClienteRegistro, current_user: Usuario = Depends(
         "status": "success",
         "cliente_id": nuevo_cliente.id,
         "mensaje": f"Cliente {cliente.nombres} registrado correctamente. Puede registrar el préstamo inmediatamente con /api/clientes/registrar-con-prestamo"
+    }
+
+
+@router.post("/api/clientes/registrar-rapido")
+def registrar_cliente_rapido(
+    datos: ClienteRegistroRapido,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Paso 1 del registro: crea el cliente con sus datos de ruta.
+
+    La ruta se deduce de la frecuencia de cobro: diario/quincenal/mensual van a
+    su propia ruta y los semanales al día de la semana indicado.
+    """
+    admin_id = current_user.id
+    admin = db.query(Usuario).filter(Usuario.id == admin_id).first()
+    if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
+        raise HTTPException(
+            status_code=403, detail="Solo administradores pueden registrar clientes"
+        )
+
+    db_cliente = db.query(Cliente).filter(Cliente.cedula == datos.cedula).first()
+    if db_cliente and db_cliente.activo:
+        raise HTTPException(status_code=400, detail="Cliente con esta cédula ya existe")
+
+    ruta = ruta_por_frecuencia(datos.frecuencia, datos.dia_cobro)
+
+    nuevo_cliente = Cliente(
+        nombres=datos.nombres,
+        cedula=datos.cedula,
+        telefono=datos.telefono,
+        usuario_id=admin_id,
+        trabajador_id=None,
+        dia_cobro=datos.dia_cobro,
+        direccion=datos.direccion,
+        barrio=datos.barrio,
+        notas=datos.notas,
+        frecuencia=datos.frecuencia or "semanal",
+        ruta=ruta,
+    )
+    db.add(nuevo_cliente)
+    db.commit()
+    db.refresh(nuevo_cliente)
+
+    return {
+        "status": "success",
+        "cliente_id": nuevo_cliente.id,
+        "ruta": ruta,
+        "mensaje": f"Cliente {nuevo_cliente.nombres} registrado correctamente",
     }
 
 @router.post("/api/clientes/registrar-con-prestamo")
@@ -261,6 +316,104 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
         "cuotas_creadas": len(datos.cuotas),
         "mensaje": f"Cliente anterior {datos.nombres} registrado con {len(datos.cuotas)} cuotas"
     }
+
+@router.get("/api/clientes/por-ruta")
+def clientes_por_ruta(
+    ruta: str = None,
+    frecuencia: str = None,
+    q: str = None,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Clientes de una ruta con su deuda, cuotas y orden de visita.
+
+    Si no se indica ruta, se usan las rutas que el usuario tiene abiertas hoy
+    (un cobrador solo ve los clientes de su ruta abierta).
+    """
+    usuario = current_user
+    claves = []
+
+    if ruta:
+        claves = [ruta]
+    else:
+        claves = [
+            r.clave
+            for r in rutas_abiertas_del_usuario(db, usuario.id)
+        ]
+        if usuario.rol == RolUsuario.ADMINISTRADOR and not claves:
+            claves = [r.clave for r in asegurar_rutas(db)]
+
+    if not claves:
+        return []
+
+    query = db.query(Cliente).filter(Cliente.activo == True, Cliente.ruta.in_(claves))
+
+    if frecuencia and frecuencia.lower() != "todas":
+        query = query.filter(Cliente.frecuencia == frecuencia.lower())
+
+    if q:
+        texto = f"%{q.strip().lower()}%"
+        query = query.filter(
+            db.or_(
+                db.func.lower(Cliente.nombres).like(texto),
+                Cliente.cedula.like(texto),
+                db.func.lower(Cliente.barrio).like(texto),
+            )
+        )
+
+    resultado = []
+    for c in query.order_by(Cliente.orden).all():
+        prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == c.id).all()
+        pendientes = []
+        for p in prestamos:
+            if deuda_pendiente(db, p) > 0:
+                pendientes.append(p)
+        activos = pendientes[0] if pendientes else None
+
+        cuotas = []
+        for p in pendientes:
+            for cuota in db.query(Cuota).filter(Cuota.prestamo_id == p.id).all():
+                if not cuota.pagada:
+                    cuotas.append(
+                        {
+                            "id": cuota.id,
+                            "numero": cuota.numero_cuota,
+                            "valor": cuota.valor_cuota,
+                            "pendiente": cuota.valor_pendiente,
+                            "vencimiento": cuota.fecha_vencimiento,
+                            "atrasada": cuota.atrasada,
+                            "prestamo_id": p.id,
+                        }
+                    )
+        cuotas.sort(key=lambda q: str(q["vencimiento"]))
+
+        proxima = cuotas[0] if cuotas else None
+        total_pendiente = round(sum(q["pendiente"] or 0 for q in cuotas), 2)
+
+        resultado.append(
+            {
+                "id": c.id,
+                "nombres": c.nombres,
+                "cedula": c.cedula,
+                "telefono": c.telefono,
+                "direccion": c.direccion,
+                "barrio": c.barrio,
+                "notas": c.notas,
+                "frecuencia": c.frecuencia or "semanal",
+                "ruta": c.ruta,
+                "dia_cobro": c.dia_cobro,
+                "orden": c.orden,
+                "deuda_total": total_pendiente,
+                "cuotas_pendientes": len(cuotas),
+                "proxima_cuota": proxima,
+                "prestamo_id": activos.id if activos else None,
+                "valor_cuota": round(total_pendiente / len(cuotas), 2) if cuotas else 0,
+                "frecuencia_prestamo": (activos.frecuencia if activos else None),
+            }
+        )
+
+    return resultado
+
 
 @router.get("/api/clientes/verificar-dia")
 def verificar_dia_disponible(current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):

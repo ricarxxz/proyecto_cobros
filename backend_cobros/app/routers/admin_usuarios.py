@@ -230,3 +230,62 @@ def listar_asignaciones(current_user: Usuario = Depends(get_current_user), db: S
         })
 
     return resultado
+
+
+@router.get("/api/usuarios/perfil")
+def ver_perfil(current_user: Usuario = Depends(get_current_user)):
+    """Datos del usuario autenticado."""
+    return {
+        "id": current_user.id,
+        "nombre": current_user.nombre,
+        "email": current_user.email,
+        "telefono": current_user.telefono,
+        "avatar_url": current_user.avatar_url,
+        "rol": current_user.rol,
+        "activo": current_user.activo,
+    }
+
+
+@router.post("/api/usuarios/perfil")
+def actualizar_perfil(
+    datos: PerfilActualizacion,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Actualiza los datos del usuario autenticado."""
+    if datos.nombre is not None:
+        current_user.nombre = datos.nombre.strip() or current_user.nombre
+    if datos.telefono is not None:
+        current_user.telefono = (datos.telefono or "").strip() or None
+    if datos.avatar_url is not None:
+        current_user.avatar_url = (datos.avatar_url or "").strip() or None
+    db.commit()
+    return {
+        "status": "success",
+        "mensaje": "Perfil actualizado",
+        "perfil": {
+            "id": current_user.id,
+            "nombre": current_user.nombre,
+            "email": current_user.email,
+            "telefono": current_user.telefono,
+            "avatar_url": current_user.avatar_url,
+            "rol": current_user.rol,
+        },
+    }
+
+
+@router.post("/api/usuarios/cambiar-password")
+def cambiar_password_propio(
+    datos: CambioPasswordPropio,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Cambia la contraseña del usuario autenticado."""
+    if not verify_password(datos.password_actual, current_user.password_hash or ""):
+        raise HTTPException(status_code=400, detail="La contraseña actual no es correcta")
+    try:
+        current_user.password_hash = hash_password(datos.password_nueva)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    db.commit()
+    return {"status": "success", "mensaje": "Contraseña actualizada"}

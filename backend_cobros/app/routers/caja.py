@@ -14,16 +14,20 @@ from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_v
 
 router = APIRouter()
 @router.post("/api/gastos/registrar")
-def registrar_gasto(gasto: GastoDiaRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def registrar_gasto(gasto: GastoDiaRegistroV2, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Registra un gasto del día, con su categoría y la ruta a la que pertenece."""
     usuario_id = current_user.id
     nuevo_gasto = GastoDia(
         usuario_id=usuario_id,
         concepto=gasto.concepto,
-        valor=gasto.valor
+        valor=gasto.valor,
+        fecha=gasto.fecha or date.today(),
+        categoria=gasto.categoria,
+        ruta=gasto.ruta,
     )
     db.add(nuevo_gasto)
     db.commit()
-    
+
     return {
         "status": "success",
         "gasto_id": nuevo_gasto.id,

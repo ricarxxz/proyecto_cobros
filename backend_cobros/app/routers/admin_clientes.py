@@ -117,6 +117,7 @@ def alertas_cuotas_vencidas(current_user: Usuario = Depends(get_current_user), d
             "prestamo_id": pid,
             "cliente_id": cliente.id,
             "cliente_nombre": cliente.nombres,
+            "cliente_dia_cobro": cliente.dia_cobro,
             "cedula": cliente.cedula,
             "numero_cuota": cuota.numero_cuota,
             "total_cuotas": db.query(Cuota).filter(Cuota.prestamo_id == pid).count(),
@@ -163,37 +164,15 @@ def gestionar_cuota_vencida(request: GestionCuotaVencidaRequest, current_user: U
         db.commit()
         return {"status": "success", "mensaje": f"Cuota rodada {dias_extra} días hasta {nueva_fecha}"}
 
-    if request.accion == "aplicar_interes":
-        if request.nuevo_porcentaje is None:
-            raise HTTPException(status_code=400, detail="Debe indicar el porcentaje")
-        porcentaje_anterior = prestamo.interes_porcentaje or 0.0
-        prestamo.interes_porcentaje = request.nuevo_porcentaje
-        if prestamo.deuda_restante is not None and prestamo.deuda_restante > 0:
-            delta = request.nuevo_porcentaje - porcentaje_anterior
-            if delta > 0:
-                aumento = prestamo.deuda_restante * (delta / 100)
-                prestamo.deuda_restante = prestamo.deuda_restante + aumento
-                prestamo.total_deuda = (prestamo.total_deuda or 0.0) + aumento
-        cuota.atrasada = True
-        db.commit()
-        return {"status": "success", "mensaje": f"Se ajustó el interés a {request.nuevo_porcentaje}%"}
-
     if request.accion == "aplazar_con_interes":
-        if request.nuevo_porcentaje is None:
-            raise HTTPException(status_code=400, detail="Debe indicar el porcentaje")
-        dias_extra = {"semanal": 7, "quincenal": 15, "mensual": 30}.get(prestamo.frecuencia or "semanal", 7)
-        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
-        cuota.fecha_vencimiento = nueva_fecha
-        # Aplicar interés solo a esta cuota
-        aumento = cuota.valor_cuota * (request.nuevo_porcentaje / 100)
-        cuota.valor_cuota = round(cuota.valor_cuota + aumento, 2)
-        cuota.valor_pendiente = round(cuota.valor_pendiente + aumento, 2)
-        cuota.atrasada = False
-        # Reflejar en el préstamo
-        prestamo.deuda_restante = round((prestamo.deuda_restante or 0.0) + aumento, 2)
-        prestamo.total_deuda = round((prestamo.total_deuda or 0.0) + aumento, 2)
-        db.commit()
-        return {"status": "success", "mensaje": f"Cuota aplazada {dias_extra} días con {request.nuevo_porcentaje}% de interés"}
+        # El interés de mora se aplica ahora desde /api/cobros/aplicar-interes-mora,
+        # que cobra sobre toda la deuda y pregunta el plan de pagos.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Usa 'Aplicar interés' para aplicar mora y replanificar el pago."
+            ),
+        )
 
     raise HTTPException(status_code=400, detail="Acción no soportada")
 

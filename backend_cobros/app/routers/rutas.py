@@ -1,0 +1,173 @@
+"""Rutas de cobro: abrir y cerrar el cobro de cada día."""
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.rutas import (
+    apertura_del_dia,
+    asegurar_rutas,
+    cerrar_ruta,
+    nombre_ruta,
+    ruta_corresponde_al_dia,
+    rutas_abiertas_del_usuario,
+    totales_ruta,
+)
+from app.core.security import get_current_user, hash_password, verify_password
+from app.models import AperturaRuta, Usuario
+
+router = APIRouter()
+
+
+@router.get("/api/rutas")
+def listar_rutas(
+    fecha: date = None,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Rutas del sistema con su estado de hoy y el cuadre del día."""
+    dia = fecha or date.today()
+    asegurar_rutas(db)
+    db.commit()
+
+    resultado = []
+    for ruta in db.query(RutaCobro).order_by(RutaCobro.orden).all():
+        totales = totales_ruta(db, ruta.clave, dia)
+        apertura = apertura_del_dia(db, ruta.clave, dia)
+        trabajador = None
+        if apertura and apertura.trabajador_id:
+            t = db.query(Usuario).filter(Usuario.id == apertura.trabajador_id).first()
+            if t:
+                trabajador = {"id": t.id, "nombre": t.nombre}
+        resultado.append(
+            {
+                "clave": ruta.clave,
+                "nombre": ruta.nombre or nombre_ruta(ruta.clave),
+                "valor_base": ruta.valor_base or 0.0,
+                "abierta": bool(apertura and not apertura.cerrada),
+                "puede_abrirse_hoy": ruta_corresponde_al_dia(ruta.clave, dia),
+                "trabajador": trabajador,
+                "abierta_at": apertura.abierta_at.isoformat() if apertura else None,
+                "totales": totales,
+            }
+        )
+    return resultado
+
+
+@router.post("/api/rutas/{clave}/abrir")
+def abrir_ruta(
+    clave: str,
+    trabajador_id: int = None,
+    valor_base: float = 0.0,
+    fecha: date = None,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Abre el cobro de una ruta para hoy, con su base en efectivo."""
+    dia = fecha or date.today()
+    asegurar_rutas(db)
+
+    ruta = db.query(RutaCobro).filter(RutaCobro.clave == clave).first()
+    if not ruta:
+        raise HTTPException(status_code=404, detail="Ruta no encontrada")
+
+    if not ruta_corresponde_al_dia(clave, dia):
+        raise HTTPException(
+            status_code=400,
+            detail=f"La ruta {nombre_ruta(clave)} solo se puede abrir los {nombre_ruta(clave)}.",
+        )
+
+    if apertura_del_dia(db, clave, dia):
+        raise HTTPException(
+            status_code=400,
+            detail=f"El cobro de {nombre_ruta(clave)} ya está abierto hoy.",
+        )
+
+    trabajador = None
+    if trabajador_id:
+        trabajador = db.query(Usuario).filter(Usuario.id == trabajador_id).first()
+        if not trabajador:
+            raise HTTPException(status_code=404, detail="Trabajador no encontrado")
+
+    apertura = AperturaRuta(
+        ruta=clave,
+        fecha=dia,
+        trabajador_id=trabajador.id if trabajador else current_user.id,
+        valor_base=round(valor_base or 0.0, 2),
+        abierta_at=datetime.utcnow(),
+        cerrada=False,
+    )
+    db.add(apertura)
+
+    ruta.abierto = True
+    ruta.abierto_at = datetime.utcnow()
+    ruta.trabajador_id = trabajador.id if trabajador else current_user.id
+    if valor_base:
+        ruta.valor_base = round(valor_base, 2)
+
+    db.commit()
+    db.refresh(apertura)
+
+    return {
+        "status": "success",
+        "mensaje": (
+            f"{nombre_ruta(clave)} abierto"
+            + (f" · {trabajador.nombre} habilitado" if trabajador else "")
+            + f" · Base {apertura.valor_base:,.0f}"
+        ),
+        "ruta": clave,
+        "apertura_id": apertura.id,
+        "totales": totales_ruta(db, clave, dia),
+    }
+
+
+@router.post("/api/rutas/{clave}/cerrar")
+def cerrar_cobro_ruta(
+    clave: str,
+    nota: str = None,
+    fecha: date = None,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Cierra el cobro del día de una ruta y guarda el cierre."""
+    dia = fecha or date.today()
+    ruta = db.query(RutaCobro).filter(RutaCobro.clave == clave).first()
+    if not ruta:
+        raise HTTPException(status_code=404, detail="Ruta no encontrada")
+
+    if not apertura_del_dia(db, clave, dia):
+        raise HTTPException(
+            status_code=400,
+            detail=f"El cobro de {nombre_ruta(clave)} no está abierto hoy.",
+        )
+
+    totales = cerrar_ruta(db, clave, current_user.id, nota=nota, fecha=dia)
+    db.commit()
+
+    return {
+        "status": "success",
+        "mensaje": (
+            f"Cierre {nombre_ruta(clave)} guardado · "
+            f"Total base {totales['base_final']:,.0f}"
+        ),
+        "totales": totales,
+    }
+
+
+@router.get("/api/rutas/estado-cobro")
+def estado_cobro(
+    fecha: date = None,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Rutas abiertas hoy por el usuario actual.
+
+    Si no hay ninguna, el usuario no puede cobrar.
+    """
+    dia = fecha or date.today()
+    rutas = rutas_abiertas_del_usuario(db, current_user.id, dia)
+    return {
+        "puede_cobrar": len(rutas) > 0,
+        "rutas": [{"clave": r.clave, "nombre": r.nombre or nombre_ruta(r.clave)} for r in rutas],
+    }

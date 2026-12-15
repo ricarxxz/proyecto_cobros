@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'cierre_dia_service.dart';
 import 'biometric_service.dart';
+import 'prestamos_widgets.dart';
 
 String formatearDinero(dynamic valor) {
   if (valor == null) return '\$0';
@@ -1308,7 +1309,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   List<dynamic> _alertasCuotas = [];
   bool _cargandoClientes = false;
   bool _cargandoAlertas = false;
-  final Map<int, TextEditingController> _controladoresPorcentaje = {};
 
   // Search
   final _busquedaController = TextEditingController();
@@ -1870,7 +1870,15 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        _mostrarDialogoAplazarConInteres(ultima['id'], cliente);
+                        mostrarDialogoInteresMora(
+                          context,
+                          prestamoId: p['prestamo_id'] as int,
+                          clienteNombre: cliente['nombres'] ?? 'el cliente',
+                          diaSugerido: cliente['dia_cobro'] ?? 'lunes',
+                          frecuenciaSugerida: p['frecuencia'] ?? 'semanal',
+                          numeroCuotasSugerido:
+                              (cuotas.length).clamp(1, 12),
+                        );
                       },
                       icon: const Icon(Icons.percent, size: 14),
                       label: const Text('+ Interés', style: TextStyle(fontSize: 11)),
@@ -1905,32 +1913,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
     }
   }
 
-  Future<void> _mostrarDialogoAplazarConInteres(int cuotaId, dynamic cliente) async {
-    final porcentajeController = TextEditingController(text: '20');
-    final aplicar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Aplazar con interés'),
-        content: TextField(
-          controller: porcentajeController,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Porcentaje de interés'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')),
-        ],
-      ),
-    );
-    if (aplicar == true) {
-      final pct = double.tryParse(porcentajeController.text.trim());
-      if (pct == null || pct <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ingrese un porcentaje válido')));
-        return;
-      }
-      await _gestionarCuotaDesdeDialog(cuotaId, 'aplazar_con_interes', pct, cliente);
-    }
-  }
 
   Future<void> _mostrarInfoCliente(dynamic cliente) async {
     try {
@@ -2038,6 +2020,21 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               child: const Text('Registrar Cobro'),
             ),
             TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ClienteHistorialScreen(
+                      clienteId: cliente['id'] as int,
+                      clienteNombre: cliente['nombres'] ?? 'Cliente',
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Ver préstamos'),
+            ),
+            TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cerrar'),
             ),
@@ -2101,10 +2098,6 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
               const Text('No hay cuotas vencidas por revisar')
             else
               ..._alertasCuotas.map((alerta) {
-                final controller = _controladoresPorcentaje.putIfAbsent(
-                  alerta['cuota_id'],
-                  () => TextEditingController(text: '20'),
-                );
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10.0),
                   child: Container(
@@ -2117,29 +2110,14 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${alerta['cliente_nombre']} • Cuota ${alerta['numero_cuota']}',
+                          '${alerta['cliente_nombre']} - Cuota ${alerta['numero_cuota']}',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Vencida hace ${alerta['dias_atrasados']} días • Pendiente: ${formatearDinero(alerta['pendiente'])}',
+                          'Vencida hace ${alerta['dias_atrasados']} dias - Pendiente: ${formatearDinero(alerta['pendiente'])}',
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: controller,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'Porcentaje',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -2166,13 +2144,20 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                               label: const Text('Rodar cuota'),
                             ),
                             ElevatedButton.icon(
-                              onPressed: () => _gestionarCuotaVencida(
-                                alerta['cuota_id'],
-                                'aplicar_interes',
-                                nuevoPorcentaje: double.tryParse(
-                                  controller.text,
-                                ),
-                              ),
+                              onPressed: () async {
+                                final ok = await mostrarDialogoInteresMora(
+                                  context,
+                                  prestamoId: alerta['prestamo_id'] as int,
+                                  clienteNombre: alerta['cliente_nombre'] ?? 'el cliente',
+                                  diaSugerido:
+                                      alerta['cliente_dia_cobro'] ?? 'lunes',
+                                  frecuenciaSugerida:
+                                      alerta['frecuencia'] ?? 'semanal',
+                                );
+                                if (ok && mounted) {
+                                  _cargarAlertasCuotasVencidas();
+                                }
+                              },
                               style: ElevatedButton.styleFrom(
                                 minimumSize: const Size(0, 34),
                                 padding: const EdgeInsets.symmetric(
@@ -2189,7 +2174,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                                 ),
                               ),
                               icon: const Icon(Icons.percent, size: 16),
-                              label: const Text('Aplicar interés'),
+                              label: const Text('Aplicar interes'),
                             ),
                           ],
                         ),
@@ -3748,238 +3733,17 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
   Future<void> _mostrarDetallesClienteAdmin(
     Map<String, dynamic> cliente,
   ) async {
-    try {
-      final response = await apiGet(
-        Uri.parse(
-          '$apiBaseUrl/api/reportes/cliente/${cliente['id']}',
+    // Pantalla completa: lista de prestamos y entrada al detalle de cada uno.
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ClienteHistorialScreen(
+          clienteId: cliente['id'] as int,
+          clienteNombre: cliente['nombres'] ?? 'Cliente',
         ),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('No se pudo cargar el reporte');
-      }
-
-      final data = jsonDecode(response.body);
-      final historial = data['historial_prestamos'] as List;
-
-      if (!mounted) return;
-
-      // Collect all pagos from all prestamos
-      List<Map<String, dynamic>> todosLosPagos = [];
-      for (var prestamo in historial) {
-        final pagos = prestamo['pagos'] as List? ?? [];
-        for (var p in pagos) {
-          todosLosPagos.add({
-            ...p,
-            'prestamo_id': prestamo['prestamo_id'],
-            'monto_prestado': prestamo['monto_prestado'],
-          });
-        }
-      }
-      todosLosPagos.sort(
-        (a, b) => (b['fecha_pago'] ?? '').toString().compareTo(
-          (a['fecha_pago'] ?? '').toString(),
-        ),
-      );
-
-      await showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(cliente['nombres'] ?? 'Cliente'),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Deuda total: ${formatearDinero(data['resumen']['deuda_total'])}'),
-                Text('Préstamos totales: ${data['resumen']['total_prestamos']}'),
-                Text('Préstamos completos: ${data['resumen']['prestamos_completos']}'),
-                Text('Préstamos atrasados: ${data['resumen']['prestamos_atrasados']}'),
-                const Divider(height: 20),
-                const Text(
-                  'Historial de Pagos',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                if (todosLosPagos.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(8.0),
-                    child: Text('No hay pagos registrados'),
-                  )
-                else
-                  ...todosLosPagos.map((p) {
-                    String estado = 'Pagada';
-                    int? numeroCuota;
-                    for (var prestamo in historial) {
-                      for (var c in (prestamo['cuotas'] as List)) {
-                        if (c['id'] == p['cuota_id']) {
-                          numeroCuota = c['numero'];
-                          if (c['pagada'] == true && (c['valor_pagado'] ?? 0) < (c['valor'] ?? 0)) {
-                            estado = 'Pagada parcialmente';
-                          }
-                          break;
-                        }
-                      }
-                    }
-                    return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Cuota #${numeroCuota ?? p['cuota_id']} - $estado',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text('Monto: ${formatearDinero(p['cantidad_pagada'])}'),
-                            Text('Fecha: ${p['fecha_pago']}'),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                const Divider(height: 20),
-                const Text(
-                  'Cuotas',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                ...historial.expand((prestamo) {
-                  final cuotas = prestamo['cuotas'] as List;
-                  return cuotas.map<Widget>((cuota) {
-                    final pagada = cuota['pagada'] ?? false;
-                    final vencimiento = DateTime.tryParse(
-                      cuota['vencimiento'].toString(),
-                    );
-                    final atrasada =
-                        vencimiento != null &&
-                        !vencimiento.isAfter(DateTime.now()) &&
-                        !pagada;
-                    return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Cuota #${cuota['numero']}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    decoration: pagada
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                    color: pagada ? Colors.grey : null,
-                                  ),
-                                ),
-                                if (pagada)
-                                  const Icon(Icons.check_circle,
-                                      color: Colors.green, size: 20)
-                                else if (atrasada)
-                                  const Icon(Icons.warning,
-                                      color: Colors.red, size: 20),
-                              ],
-                            ),
-                            Text('Valor: ${formatearDinero(cuota['valor'])}'),
-                            Text('Vence: ${cuota['vencimiento']}'),
-                            Text(
-                              pagada
-                                  ? 'Pagado: ${formatearDinero(cuota['valor_pagado'])}'
-                                  : 'Pendiente: ${formatearDinero(cuota['pendiente'])}',
-                            ),
-                            if (atrasada)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 8.0),
-                                child: ElevatedButton.icon(
-                                  onPressed: () async {
-                                    final montoController =
-                                        TextEditingController();
-                                    final aplicar = await showDialog<bool>(
-                                      context: context,
-                                      builder: (context) => AlertDialog(
-                                        title: const Text(
-                                          'Aumentar interés de mora',
-                                        ),
-                                        content: TextField(
-                                          controller: montoController,
-                                          keyboardType:
-                                              TextInputType.number,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Monto de interés',
-                                          ),
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(
-                                              context,
-                                              false,
-                                            ),
-                                            child: const Text('Cancelar'),
-                                          ),
-                                          ElevatedButton(
-                                            onPressed: () => Navigator.pop(
-                                              context,
-                                              true,
-                                            ),
-                                            child: const Text('Aplicar'),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-
-                                    if (aplicar == true) {
-                                      final monto = double.tryParse(
-                                        montoController.text.trim(),
-                                      );
-                                      if (monto == null || monto <= 0) {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Ingrese un monto válido',
-                                            ),
-                                          ),
-                                        );
-                                        return;
-                                      }
-                                      await _aplicarInteresCuota(
-                                        cuota['id'],
-                                        monto,
-                                      );
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.warning_amber_rounded,
-                                  ),
-                                  label: const Text('Aumentar interés'),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList();
-                }),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cerrar'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
-    }
+      ),
+    );
   }
+
 
   Future<void> _aplicarInteresCuota(int cuotaId, double monto) async {
     try {
@@ -5691,6 +5455,7 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
           'cuota': ultima,
           'monto_prestado': prestamo['monto_prestado'],
           'prestamo_id': prestamo['prestamo_id'],
+          'frecuencia': prestamo['frecuencia'] ?? 'semanal',
         });
       }
     }
@@ -5738,32 +5503,6 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
     }
   }
 
-  Future<void> _mostrarDialogoAplazarConInteres(int cuotaId) async {
-    final porcentajeController = TextEditingController(text: '20');
-    final aplicar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Aplazar con interés'),
-        content: TextField(
-          controller: porcentajeController,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Porcentaje de interés'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')),
-        ],
-      ),
-    );
-    if (aplicar == true) {
-      final pct = double.tryParse(porcentajeController.text.trim());
-      if (pct == null || pct <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ingrese un porcentaje válido')));
-        return;
-      }
-      await _aplazarCuota(cuotaId, 'aplazar_con_interes', pct);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -6020,8 +5759,17 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: FilledButton.tonalIcon(
-                                onPressed: () => _mostrarDialogoAplazarConInteres(
-                                  item['cuota']['id'],
+                                onPressed: () => mostrarDialogoInteresMora(
+                                  context,
+                                  prestamoId: item['prestamo_id'] as int,
+                                  clienteNombre: _nombreCliente ?? 'el cliente',
+                                  diaSugerido:
+                                      (_clienteInfo?['cliente']?['dia_cobro']) ??
+                                      'lunes',
+                                  frecuenciaSugerida:
+                                      item['frecuencia'] ?? 'semanal',
+                                  numeroCuotasSugerido:
+                                      (_cuotasPendientes.length).clamp(1, 12),
                                 ),
                                 icon: const Icon(Icons.percent, size: 16),
                                 label: const Text(
