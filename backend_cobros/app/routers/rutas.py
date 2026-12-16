@@ -19,6 +19,7 @@ from app.core.rutas import (
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import AperturaRuta, RutaCobro, Usuario
 from app.utils.tiempo import hoy_colombia
+from app.models import Usuario, RolUsuario
 
 router = APIRouter()
 
