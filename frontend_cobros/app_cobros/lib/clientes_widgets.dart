@@ -655,9 +655,17 @@ class _TarjetaCliente extends StatelessWidget {
                   label: const Text('Bajar', style: TextStyle(fontSize: 12)),
                 ),
               if (onSubir != null || onBajar != null)
-                const Text(
-                  'Arrastra para reordenar la ruta',
-                  style: TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8)),
+                const Flexible(
+                  child: Text(
+                    'Arrastra para reordenar la ruta',
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
                 ),
             ],
           ),

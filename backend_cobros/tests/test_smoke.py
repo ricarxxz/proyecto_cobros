@@ -96,6 +96,41 @@ def test_listar_rutas_admin(admin_session):
     )
 
 
+def test_abrir_ruta_tolera_trabajador_vacio(admin_session):
+    """Regresión: `trabajador_id=` vacío respondía 422 (validación de int)."""
+    resp = client.post(
+        "/api/rutas/diarios/abrir",
+        headers=auth_headers(admin_session),
+        params={"trabajador_id": "", "valor_base": 10000},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+
+
+def test_abrir_ruta_de_otro_dia_se_rechaza(admin_session):
+    """Solo se abre la ruta del día de hoy (martes → solo martes)."""
+    from datetime import date
+
+    dias = [
+        "lunes",
+        "martes",
+        "miercoles",
+        "jueves",
+        "viernes",
+        "sabado",
+        "domingo",
+    ]
+    hoy = dias[date.today().weekday()]
+    otro = next(d for d in dias if d != hoy)
+
+    resp = client.post(
+        f"/api/rutas/{otro}/abrir",
+        headers=auth_headers(admin_session),
+        params={"valor_base": 0},
+    )
+    assert resp.status_code == 400, resp.text
+
+
 def test_registrar_trabajador(admin_session):
     resp = client.post(
         "/api/admin/registrar-trabajador",

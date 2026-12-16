@@ -376,10 +376,15 @@ class _ResumenScreenState extends State<ResumenScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            etiqueta,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+          Expanded(
+            child: Text(
+              etiqueta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+            ),
           ),
+          const SizedBox(width: 8),
           Text(
             valor,
             style: TextStyle(

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.rutas import (
+    DIAS_SEMANA,
     apertura_del_dia,
     asegurar_rutas,
     cerrar_ruta,
@@ -58,13 +59,19 @@ def listar_rutas(
 @router.post("/api/rutas/{clave}/abrir")
 def abrir_ruta(
     clave: str,
-    trabajador_id: int = None,
+    trabajador_id: str = None,
     valor_base: float = 0.0,
     fecha: date = None,
     current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Abre el cobro de una ruta para hoy, con su base en efectivo."""
+    """Abre el cobro de una ruta para hoy, con su base en efectivo.
+
+    Solo se puede abrir la ruta que corresponde al día de hoy (martes → martes).
+    Las rutas de flujo (diarios, quincenales, mensuales) se abren cualquier día.
+    `trabajador_id` se recibe como texto para tolerar el parámetro vacío
+    (`trabajador_id=`) que enviaba el cliente y respondía 422.
+    """
     dia = fecha or date.today()
     asegurar_rutas(db)
 
@@ -75,7 +82,10 @@ def abrir_ruta(
     if not ruta_corresponde_al_dia(clave, dia):
         raise HTTPException(
             status_code=400,
-            detail=f"La ruta {nombre_ruta(clave)} solo se puede abrir los {nombre_ruta(clave)}.",
+            detail=(
+                f"La ruta {nombre_ruta(clave)} solo se puede abrir los "
+                f"{nombre_ruta(clave)}. Hoy es {DIAS_SEMANA[dia.weekday()]}."
+            ),
         )
 
     if apertura_del_dia(db, clave, dia):
@@ -85,8 +95,12 @@ def abrir_ruta(
         )
 
     trabajador = None
-    if trabajador_id:
-        trabajador = db.query(Usuario).filter(Usuario.id == trabajador_id).first()
+    if trabajador_id not in (None, ""):
+        try:
+            tid = int(trabajador_id)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Trabajador inválido")
+        trabajador = db.query(Usuario).filter(Usuario.id == tid).first()
         if not trabajador:
             raise HTTPException(status_code=404, detail="Trabajador no encontrado")
 

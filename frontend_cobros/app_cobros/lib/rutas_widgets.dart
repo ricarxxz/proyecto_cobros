@@ -54,9 +54,14 @@ class _RutasScreenState extends State<RutasScreen> {
       setState(() {
         _rutas = respRutas.statusCode == 200 ? jsonDecode(respRutas.body) : [];
         _trabajadores = respTrab.statusCode == 200 ? jsonDecode(respTrab.body) : [];
-        final cerradas = _rutas.where((r) => !(r['abierta'] == true)).toList();
-        if (_rutaSel.isEmpty && cerradas.isNotEmpty) {
-          _rutaSel = cerradas.first['clave'];
+        final disponibles = _rutas
+            .where(
+              (r) => r['abierta'] != true && r['puede_abrirse_hoy'] == true,
+            )
+            .toList();
+        if (!disponibles.any((r) => r['clave'] == _rutaSel)) {
+          _rutaSel =
+              disponibles.isEmpty ? '' : disponibles.first['clave'] as String;
         }
         if (_trabajadorSel == null && _trabajadores.isNotEmpty) {
           _trabajadorSel = _trabajadores.first['id'];
@@ -81,11 +86,14 @@ class _RutasScreenState extends State<RutasScreen> {
           _baseCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
         ) ??
         0;
+    final query = <String, String>{'valor_base': base.toStringAsFixed(0)};
+    if (_trabajadorSel != null) {
+      query['trabajador_id'] = '$_trabajadorSel';
+    }
     try {
       final resp = await apiPost(
-        Uri.parse(
-          '$apiBaseUrl/api/rutas/$_rutaSel/abrir?trabajador_id=${_trabajadorSel ?? ''}&valor_base=$base',
-        ),
+        Uri.parse('$apiBaseUrl/api/rutas/$_rutaSel/abrir')
+            .replace(queryParameters: query),
       );
       if (!mounted) return;
       if (resp.statusCode == 200) {
@@ -286,7 +294,12 @@ class _RutasScreenState extends State<RutasScreen> {
     }
 
     final abiertas = _rutas.where((r) => r['abierta'] == true).toList();
-    final cerradas = _rutas.where((r) => r['abierta'] != true).toList();
+    final porAbrirHoy = _rutas
+        .where((r) => r['abierta'] != true && r['puede_abrirse_hoy'] == true)
+        .toList();
+    final otrosDias = _rutas
+        .where((r) => r['abierta'] != true && r['puede_abrirse_hoy'] != true)
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -304,14 +317,14 @@ class _RutasScreenState extends State<RutasScreen> {
                 ),
               ),
               Text(
-                '${abiertas.length} abiertos · ${cerradas.length} por abrir',
+                '${abiertas.length} abiertos · ${porAbrirHoy.length} por abrir',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        _acordeonAbrir(cerradas),
+        _acordeonAbrir(porAbrirHoy, otrosDias),
         const SizedBox(height: 12),
         _acordeonCerrar(abiertas),
       ],
@@ -330,7 +343,7 @@ class _RutasScreenState extends State<RutasScreen> {
     );
   }
 
-  Widget _acordeonAbrir(List cerradas) {
+  Widget _acordeonAbrir(List cerradas, List otrosDias) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -375,7 +388,7 @@ class _RutasScreenState extends State<RutasScreen> {
                         ),
                         Text(
                           '${cerradas.length} '
-                          '${cerradas.length == 1 ? 'ruta disponible' : 'rutas disponibles'}',
+                          '${cerradas.length == 1 ? 'ruta disponible hoy' : 'rutas disponibles hoy'}',
                           style: const TextStyle(
                             color: Color(0xFFD8B4FE),
                             fontSize: 12,
@@ -396,9 +409,39 @@ class _RutasScreenState extends State<RutasScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: cerradas.isEmpty
-                  ? const Text(
-                      'Todas las rutas y días están abiertos en este momento.',
-                      style: TextStyle(color: Color(0xFF64748B)),
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Hoy no hay rutas por abrir.',
+                          style: TextStyle(color: Color(0xFF64748B)),
+                        ),
+                        if (otrosDias.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Las rutas de día solo se abren el día que '
+                            'corresponde. Las de flujo (diarios, quincenales, '
+                            'mensuales) se abren cualquier día.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: otrosDias
+                                .map(
+                                  (r) => Chip(
+                                    label: Text('${r['nombre']}'),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                      ],
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -445,7 +488,7 @@ class _RutasScreenState extends State<RutasScreen> {
                             prefixIcon: Icon(Icons.payments_outlined),
                             hintText: 'Ej. 150.000 o deja en 0',
                           ),
-                          onChanged: (_) => setState(() {}),
+                          onChanged: _onBaseChanged,
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -456,7 +499,7 @@ class _RutasScreenState extends State<RutasScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                          ElevatedButton.icon(
+                        ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.morado,
                             minimumSize: const Size(0, 48),
@@ -471,6 +514,28 @@ class _RutasScreenState extends State<RutasScreen> {
         ],
       ),
     );
+  }
+
+  /// Formatea la base con puntos de mil mientras se escribe (150.000).
+  void _onBaseChanged(String valor) {
+    final digitos = valor.replaceAll(RegExp(r'[^0-9]'), '');
+    final formateado = _agruparMiles(digitos);
+    if (formateado != valor) {
+      _baseCtrl.value = TextEditingValue(
+        text: formateado,
+        selection: TextSelection.collapsed(offset: formateado.length),
+      );
+    }
+    setState(() {});
+  }
+
+  String _agruparMiles(String digitos) {
+    final buffer = StringBuffer();
+    for (var i = 0; i < digitos.length; i++) {
+      if (i > 0 && (digitos.length - i) % 3 == 0) buffer.write('.');
+      buffer.write(digitos[i]);
+    }
+    return buffer.toString();
   }
 
   double get _baseNumerico =>
@@ -743,10 +808,15 @@ class _RutasScreenState extends State<RutasScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            etiqueta,
-            style: TextStyle(fontSize: 14.5, color: const Color(0xFF475569)),
+          Expanded(
+            child: Text(
+              etiqueta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14.5, color: Color(0xFF475569)),
+            ),
           ),
+          const SizedBox(width: 8),
           Text(
             valor,
             style: TextStyle(
