@@ -120,7 +120,7 @@ Future<bool> mostrarDialogoInteresMora(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Se aplica el $porcentajeCtrl.text% sobre todo lo que $clienteNombre '
+                  'Se aplica el ${porcentajeCtrl.text}% sobre todo lo que '
                   'debe hasta el momento y se reemplaza el plan de pagos.',
                   style: const TextStyle(fontSize: 13),
                 ),
@@ -130,6 +130,7 @@ Future<bool> mostrarDialogoInteresMora(
                     Expanded(
                       child: TextField(
                         controller: porcentajeCtrl,
+                        onChanged: (_) => setState(() {}),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
@@ -227,13 +228,17 @@ Future<bool> mostrarDialogoInteresMora(
     ),
   );
 
-  porcentajeCtrl.dispose();
-  cuotasCtrl.dispose();
-
-  if (aplicar != true) return false;
+  if (aplicar != true) {
+    porcentajeCtrl.dispose();
+    cuotasCtrl.dispose();
+    return false;
+  }
 
   final porcentaje = double.tryParse(porcentajeCtrl.text.trim()) ?? 0;
   final numCuotas = math.max(1, parseMilesTexto(cuotasCtrl.text).toInt());
+
+  porcentajeCtrl.dispose();
+  cuotasCtrl.dispose();
 
   try {
     final resp = await apiPost(

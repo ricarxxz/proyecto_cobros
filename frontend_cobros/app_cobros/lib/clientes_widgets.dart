@@ -122,6 +122,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
 
       final rutaQuery = _rutaParaQuery();
       final params = <String, String>{
+        'fecha': fecha,
         if (rutaQuery.isNotEmpty) 'ruta': rutaQuery,
         if (_frecuencia != 'todas') 'frecuencia': _frecuencia,
         if (_busqueda.trim().isNotEmpty) 'q': _busqueda.trim(),
@@ -203,7 +204,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
     if (!_puedeCobrar) {
       _aviso(
         widget.esAdmin
-            ? 'Debes abrir una ruta de cobro en "Rutas: Abrir y Cerrar" antes de cobrar o registrar cartulinas.'
+            ? 'Debes abrir una ruta de cobro en "Rutas: Abrir y Cerrar" antes de cobrar.'
             : 'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta.',
         error: true,
       );
@@ -223,7 +224,6 @@ class _ClientesScreenState extends State<ClientesScreen> {
         (valorCuota > 0 ? valorCuota : pendiente).toStringAsFixed(0),
       ),
     );
-    final cartulinaCtrl = TextEditingController(text: '0');
     final notaCtrl = TextEditingController();
     String tipo = 'cuota';
 
@@ -263,16 +263,6 @@ class _ClientesScreenState extends State<ClientesScreen> {
                     const SizedBox(width: 4),
                     Expanded(
                       child: _SelectorTipo(
-                        etiqueta: 'Abono',
-                        seleccionado: tipo == 'abono',
-                        onTap: () => setState(() {
-                          tipo = 'abono';
-                        }),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: _SelectorTipo(
                         etiqueta: 'Liquidar',
                         seleccionado: tipo == 'liquidacion',
                         onTap: () => setState(() {
@@ -287,32 +277,14 @@ class _ClientesScreenState extends State<ClientesScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: valorCtrl,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: const [MilesInputFormatter()],
-                      decoration: remixInput(
-                        label: 'Valor cuota / abono',
-                        icon: Icons.payments_outlined,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: cartulinaCtrl,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: const [MilesInputFormatter()],
-                      decoration: remixInput(
-                        label: 'Cartulina (opcional)',
-                        icon: Icons.receipt_outlined,
-                      ),
-                    ),
-                  ),
-                ],
+              TextField(
+                controller: valorCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [MilesInputFormatter()],
+                decoration: remixInput(
+                  label: 'Valor a pagar',
+                  icon: Icons.payments_outlined,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -348,7 +320,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
                           ),
                         ),
                         onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Registrar ingreso'),
+                        child: const Text('Pagar'),
                       ),
                     ),
                   ),
@@ -363,8 +335,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
     if (guardar != true || !mounted) return;
 
     final valor = parseMilesTexto(valorCtrl.text);
-    final cartulina = parseMilesTexto(cartulinaCtrl.text);
-    if (valor <= 0 && cartulina <= 0) {
+    if (valor <= 0) {
       _aviso('Ingresa un valor válido.', error: true);
       return;
     }
@@ -377,7 +348,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
           'cuota_id': cuota['id'],
           'cantidad_pagada': valor,
           'tipo': tipo,
-          'cartulina': cartulina,
+          'cartulina': 0,
           'nota': notaCtrl.text.trim().isEmpty ? null : notaCtrl.text.trim(),
         }),
       );
@@ -385,7 +356,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
         _aviso(
-          'Cobro registrado: ${formatoMonto(valor + cartulina)} · ${cliente['nombres']} pasó al final',
+          'Pago registrado: ${formatoMonto(valor)} · ${cliente['nombres']} pasó al final',
         );
         if (data['prestamo_finalizado'] == true) {
           _aviso('Préstamo liquidado por completo.');
@@ -393,7 +364,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
         _cargar();
       } else {
         final error = jsonDecode(resp.body);
-        _aviso(error['detail'] ?? 'No se pudo registrar el cobro', error: true);
+        _aviso(error['detail'] ?? 'No se pudo registrar el pago', error: true);
       }
     } catch (e) {
       _aviso('Error de conexión: $e', error: true);
@@ -447,7 +418,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
                 Expanded(
                   child: Text(
                     widget.esAdmin
-                        ? 'No hay una ruta abierta hoy. Abre una ruta en "Rutas: Abrir y Cerrar" para poder cobrar o registrar cartulinas.'
+                        ? 'No hay una ruta abierta hoy. Abre una ruta en "Rutas: Abrir y Cerrar" para poder cobrar.'
                         : 'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta para poder cobrar.',
                     style: const TextStyle(fontSize: 13, color: Color(0xFF7F1D1D)),
                   ),
@@ -846,7 +817,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
                   children: [
                     Expanded(
                       child: _botonResumen(
-                        'Abonar',
+                        'Pagar',
                         const Color(0xFF3B82F6),
                         Colors.white,
                         () => Navigator.pop(ctx, 'cobrar'),
@@ -1105,7 +1076,7 @@ class _FilaCliente extends StatelessWidget {
     final extras = [
       if (barrio.isNotEmpty) barrio,
       horario,
-      if (cuota == null) 'Cartulina terminada',
+      if (cuota == null) 'Sin cuotas pendientes',
       if (atrasada) 'Vencida',
       if (pagadoHoy) 'Pagado hoy',
     ].join(' · ');

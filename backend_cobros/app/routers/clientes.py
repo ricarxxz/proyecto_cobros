@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -21,19 +21,22 @@ from app.utils.helpers import (
 )
 
 router = APIRouter()
+
+
 @router.post("/api/clientes/registrar")
-def registrar_cliente(cliente: ClienteRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def registrar_cliente(cliente: ClienteRegistro, current_user: Usuario = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
     admin_id = current_user.id
     # Verificar que el usuario que solicita es administrador
     admin = db.query(Usuario).filter(Usuario.id == admin_id).first()
     if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
         raise HTTPException(status_code=403, detail="Solo administradores pueden registrar clientes")
-    
+
     # Verificar si la cédula ya existe
     db_cliente = db.query(Cliente).filter(Cliente.cedula == cliente.cedula).first()
     if db_cliente and db_cliente.activo:
         raise HTTPException(status_code=400, detail="Cliente con esta cédula ya existe")
-    
+
     nuevo_cliente = Cliente(
         nombres=cliente.nombres,
         cedula=cliente.cedula,
@@ -45,7 +48,7 @@ def registrar_cliente(cliente: ClienteRegistro, current_user: Usuario = Depends(
     db.add(nuevo_cliente)
     db.commit()
     db.refresh(nuevo_cliente)
-    
+
     return {
         "status": "success",
         "cliente_id": nuevo_cliente.id,
@@ -55,9 +58,9 @@ def registrar_cliente(cliente: ClienteRegistro, current_user: Usuario = Depends(
 
 @router.post("/api/clientes/registrar-rapido")
 def registrar_cliente_rapido(
-    datos: ClienteRegistroRapido,
-    current_user: Usuario = Depends(get_current_user),
-    db: Session = Depends(get_db),
+        datos: ClienteRegistroRapido,
+        current_user: Usuario = Depends(get_current_user),
+        db: Session = Depends(get_db),
 ):
     """Paso 1 del registro: crea el cliente con sus datos de ruta.
 
@@ -101,20 +104,22 @@ def registrar_cliente_rapido(
         "mensaje": f"Cliente {nuevo_cliente.nombres} registrado correctamente",
     }
 
+
 @router.post("/api/clientes/registrar-con-prestamo")
-def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user: Usuario = Depends(get_current_user),
+                                   db: Session = Depends(get_db)):
     """
     Registra un cliente Y crea un préstamo en una sola transacción.
     Solo para administradores.
     admin_id proviene del token autenticado.
     """
     admin_id = current_user.id
-    
+
     # Verificar que el usuario que solicita es administrador
     admin = db.query(Usuario).filter(Usuario.id == admin_id).first()
     if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
         raise HTTPException(status_code=403, detail="Solo administradores pueden registrar clientes")
-    
+
     # Verificar si la cédula ya existe
     db_cliente = db.query(Cliente).filter(Cliente.cedula == datos.cedula).first()
     if db_cliente and db_cliente.activo:
@@ -144,7 +149,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     db.add(nuevo_cliente)
     db.commit()
     db.refresh(nuevo_cliente)
-    
+
     # Crear préstamo
     interes = datos.monto_prestado * (datos.interes_porcentaje / 100)
     total_deuda = datos.monto_prestado + interes
@@ -155,7 +160,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     else:
         valor_cartulina = calcular_cartulina(datos.monto_prestado)
     valor_cuota = total_deuda / datos.numero_cuotas
-    
+
     nuevo_prestamo = Prestamo(
         cliente_id=nuevo_cliente.id,
         usuario_id=admin_id,
@@ -170,7 +175,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     db.add(nuevo_prestamo)
     db.commit()
     db.refresh(nuevo_prestamo)
-    
+
     # Crear cuotas
     for i in range(1, datos.numero_cuotas + 1):
         fecha_vencimiento = calcular_fecha_vencimiento(
@@ -185,13 +190,13 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
         )
         db.add(cuota)
     db.commit()
-    
+
     # Registrar ingreso de cartulina
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == admin_id,
         IngresoDia.fecha == hoy
     ).first()
-    
+
     if not ingreso:
         ingreso = IngresoDia(usuario_id=admin_id, fecha=hoy)
         db.add(ingreso)
@@ -203,7 +208,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
         ingreso.ingreso_cuotas = 0.0
     ingreso.total_ingresos = ingreso.ingreso_cuotas + ingreso.ingreso_cartulinas
     db.commit()
-    
+
     valor_entregado = datos.monto_prestado - valor_cartulina
     return {
         "status": "success",
@@ -220,8 +225,10 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
         "mensaje": f"Cliente {datos.nombres} registrado con préstamo de ${datos.monto_prestado}"
     }
 
+
 @router.post("/api/admin/registrar-cliente-anterior")
-def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usuario = Depends(get_current_user),
+                               db: Session = Depends(get_db)):
     admin_id = current_user.id
     admin = db.query(Usuario).filter(Usuario.id == admin_id).first()
     if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
@@ -279,7 +286,10 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
 
     total_pagado = 0.0
     for c in datos.cuotas:
-        fecha_venc = c.fecha_vencimiento if c.fecha_vencimiento else calcular_fecha_vencimiento(hoy_colombia(), c.numero_cuota, FrecuenciaCuota(datos.frecuencia))
+        fecha_venc = c.fecha_vencimiento if c.fecha_vencimiento else calcular_fecha_vencimiento(hoy_colombia(),
+                                                                                                c.numero_cuota,
+                                                                                                FrecuenciaCuota(
+                                                                                                    datos.frecuencia))
         cuota_db = Cuota(
             prestamo_id=nuevo_prestamo.id,
             numero_cuota=c.numero_cuota,
@@ -338,23 +348,26 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
         "mensaje": f"Cliente anterior {datos.nombres} registrado con {len(datos.cuotas)} cuotas"
     }
 
+
 @router.get("/api/clientes/por-ruta")
 def clientes_por_ruta(
-    ruta: str = None,
-    frecuencia: str = None,
-    q: str = None,
-    current_user: Usuario = Depends(get_current_user),
-    db: Session = Depends(get_db),
+        ruta: str = None,
+        frecuencia: str = None,
+        q: str = None,
+        fecha: date = None,
+        current_user: Usuario = Depends(get_current_user),
+        db: Session = Depends(get_db),
 ):
     """Clientes de una ruta con su deuda, cuotas y orden de visita.
 
-    Si no se indica ruta, se usan las rutas que el usuario tiene abiertas hoy
-    (un cobrador solo ve los clientes de su ruta abierta).
+    Solo incluye clientes cuya próxima cuota vence exactamente hoy (más los que ya
+    pagaron hoy). Los vencidos de días anteriores van en la pestaña de Vencidas,
+    y los de semanas futuras (ej. martes 22) aparecerán cuando llegue su fecha.
     """
     usuario = current_user
     claves = []
 
-    hoy = hoy_colombia()
+    hoy = fecha or hoy_colombia()
     inicio_utc, fin_utc = rango_utc_del_dia(hoy)
 
     if ruta == "todas" and current_user.rol == RolUsuario.ADMINISTRADOR:
@@ -376,7 +389,8 @@ def clientes_por_ruta(
 
         query = db.query(Cliente).filter(
             Cliente.activo == True,
-            Cliente.usuario_id == (usuario.creado_por if usuario.rol == RolUsuario.TRABAJADOR and usuario.creado_por else usuario.id),
+            Cliente.usuario_id == (
+                usuario.creado_por if usuario.rol == RolUsuario.TRABAJADOR and usuario.creado_por else usuario.id),
             Cliente.ruta.in_(claves),
         )
 
@@ -432,16 +446,27 @@ def clientes_por_ruta(
         total_pendiente = round(sum(q["pendiente"] or 0 for q in cuotas), 2)
 
         pagado_hoy = (
-            db.query(PagoCuota)
-            .join(Prestamo, Prestamo.id == PagoCuota.prestamo_id)
-            .filter(
-                Prestamo.cliente_id == c.id,
-                PagoCuota.fecha_pago >= inicio_utc,
-                PagoCuota.fecha_pago <= fin_utc,
-            )
-            .count()
-            > 0
+                db.query(PagoCuota)
+                .join(Prestamo, Prestamo.id == PagoCuota.prestamo_id)
+                .filter(
+                    Prestamo.cliente_id == c.id,
+                    PagoCuota.fecha_pago >= inicio_utc,
+                    PagoCuota.fecha_pago <= fin_utc,
+                )
+                .count()
+                > 0
         )
+
+        # Filtrar por fecha: si no ha pagado hoy, solo mostrar si le toca hoy exacto.
+        # Los vencidos de días anteriores van en la pestaña de Vencidas, y los de
+        # próximas semanas (ej. martes 22) aparecerán cuando llegue su fecha.
+        if not pagado_hoy:
+            if proxima is None or proxima["vencimiento"] is None:
+                continue
+            venc = proxima["vencimiento"]
+            fecha_venc = venc.date() if isinstance(venc, datetime) else venc
+            if fecha_venc != hoy:
+                continue
 
         resultado.append(
             {
@@ -485,17 +510,19 @@ def verificar_dia_disponible(current_user: Usuario = Depends(get_current_user), 
         return {"disponible": True, "dia": today_spanish, "dias_bloqueados": []}
     return {"disponible": True, "dia": today_spanish, "dias_bloqueados": dias_admin}
 
+
 @router.get("/api/clientes/buscar")
-def buscar_cliente(cedula: str = None, nombre: str = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def buscar_cliente(cedula: str = None, nombre: str = None, current_user: Usuario = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
     """
     Si el usuario es trabajador, solo busca entre sus clientes asignados.
     Si es admin, busca entre todos los clientes.
     """
     usuario_id = current_user.id
     usuario = current_user
-    
+
     query = db.query(Cliente).filter(Cliente.activo == True)
-    
+
     if usuario and usuario.rol == RolUsuario.ADMINISTRADOR:
         query = query.filter(Cliente.usuario_id == usuario_id)
     elif usuario and usuario.rol == RolUsuario.TRABAJADOR:
@@ -503,22 +530,23 @@ def buscar_cliente(cedula: str = None, nombre: str = None, current_user: Usuario
         admin_id = usuario.creado_por
         if admin_id:
             query = query.filter(Cliente.usuario_id == admin_id)
-        dias_asignados = [d[0] for d in db.query(TrabajadorDia.dia).filter(TrabajadorDia.usuario_id == usuario_id).all()]
+        dias_asignados = [d[0] for d in
+                          db.query(TrabajadorDia.dia).filter(TrabajadorDia.usuario_id == usuario_id).all()]
         if not dias_asignados:
             raise HTTPException(status_code=403, detail="No tienes días asignados")
         query = query.filter(Cliente.dia_cobro.in_(dias_asignados))
-    
+
     if cedula:
         query = query.filter(Cliente.cedula == cedula)
     elif nombre:
         query = query.filter(Cliente.nombres.contains(nombre))
     else:
         raise HTTPException(status_code=400, detail="Debe proporcionar cédula o nombre")
-    
+
     clientes = query.all()
     if not clientes:
         raise HTTPException(status_code=404, detail="No se encontraron clientes")
-    
+
     return [
         {
             "id": c.id,
@@ -534,6 +562,7 @@ def buscar_cliente(cedula: str = None, nombre: str = None, current_user: Usuario
         for c in clientes
     ]
 
+
 @router.get("/api/clientes/{cliente_id}")
 def obtener_cliente(cliente_id: int, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     """
@@ -545,7 +574,7 @@ def obtener_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
     cliente = db.query(Cliente).filter(Cliente.id == cliente_id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    
+
     verificar_acceso_cliente(db, cliente, current_user)
 
     # Obtener préstamos activos del cliente (los que tienen cuotas por pagar)
@@ -553,7 +582,7 @@ def obtener_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
         p for p in db.query(Prestamo).filter(Prestamo.cliente_id == cliente_id).all()
         if deuda_pendiente(db, p) > 0
     ]
-    
+
     return {
         "cliente": {
             "id": cliente.id,
@@ -584,8 +613,10 @@ def obtener_cliente(cliente_id: int, current_user: Usuario = Depends(get_current
         ]
     }
 
+
 @router.get("/api/clientes/dia/{dia}")
-def clientes_por_dia(dia: str, trabajador_id: int = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+def clientes_por_dia(dia: str, trabajador_id: int = None, current_user: Usuario = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
     """
     Obtiene clientes para un día específico.
     Si es trabajador, solo obtiene sus clientes si tiene asignado ese día.
@@ -597,17 +628,21 @@ def clientes_por_dia(dia: str, trabajador_id: int = None, current_user: Usuario 
         if not usuario:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
         if usuario.rol == RolUsuario.TRABAJADOR:
-            asignacion = db.query(TrabajadorDia).filter(TrabajadorDia.usuario_id == usuario_id, TrabajadorDia.dia == dia).first()
+            asignacion = db.query(TrabajadorDia).filter(TrabajadorDia.usuario_id == usuario_id,
+                                                        TrabajadorDia.dia == dia).first()
             if not asignacion:
                 raise HTTPException(status_code=403, detail="No tienes asignado este día")
             admin_id = usuario.creado_por
-            clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True, Cliente.usuario_id == admin_id).order_by(Cliente.orden).all()
+            clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True,
+                                                Cliente.usuario_id == admin_id).order_by(Cliente.orden).all()
         elif usuario.rol == RolUsuario.ADMINISTRADOR:
-            clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True, Cliente.usuario_id == usuario_id).order_by(Cliente.orden).all()
+            clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True,
+                                                Cliente.usuario_id == usuario_id).order_by(Cliente.orden).all()
         else:
             raise HTTPException(status_code=403, detail="Usuario no válido")
     elif trabajador_id is not None:
-        clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True).order_by(Cliente.orden).all()
+        clientes = db.query(Cliente).filter(Cliente.dia_cobro == dia, Cliente.activo == True).order_by(
+            Cliente.orden).all()
     else:
         raise HTTPException(status_code=400, detail="Debe proporcionar trabajador_id o usuario_id")
 
