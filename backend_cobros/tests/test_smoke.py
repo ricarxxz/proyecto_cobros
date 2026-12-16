@@ -81,6 +81,21 @@ def test_verificar_activo(admin_session):
     assert resp.json()["activo"] is True
 
 
+def test_listar_rutas_admin(admin_session):
+    """GET /api/rutas con token de admin: 200 y las 10 rutas del sistema.
+
+    Regresión: el router usaba RutaCobro sin importarlo y el endpoint
+    respondía 500 (NameError) en producción.
+    """
+    resp = client.get("/api/rutas", headers=auth_headers(admin_session))
+    assert resp.status_code == 200, resp.text
+    rutas = resp.json()
+    assert len(rutas) == 10
+    assert all(
+        {"clave", "nombre", "abierta", "totales"} <= set(r) for r in rutas
+    )
+
+
 def test_registrar_trabajador(admin_session):
     resp = client.post(
         "/api/admin/registrar-trabajador",
@@ -289,6 +304,24 @@ def test_historial_cierres_solo_de_la_cuenta(admin_session):
     assert resp.status_code == 200
     assert all(c["usuario_id"] == admin_session["usuario_id"] for c in resp.json())
     assert cierre_id not in [c["id"] for c in resp.json()]
+
+
+def test_historial_cierres_incluye_campos_del_resumen(admin_session):
+    """El historial debe traer los campos que la pantalla Resumen muestra.
+
+    Antes no devolvía ruta/base_total/base_final/prestamos_total y la UI
+    los pintaba como "$0".
+    """
+    cierre_id = _crear_cierre(admin_session["usuario_id"])
+
+    resp = client.get(
+        "/api/cierre-dia/historial",
+        headers=auth_headers(admin_session),
+    )
+    assert resp.status_code == 200
+    cierre = next(c for c in resp.json() if c["id"] == cierre_id)
+    for campo in ("ruta", "base_total", "base_final", "prestamos_total", "nota"):
+        assert campo in cierre
 
 
 def test_trabajador_solo_clientes_de_su_cuenta_y_dia(admin_session):

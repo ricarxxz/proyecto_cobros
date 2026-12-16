@@ -68,6 +68,7 @@ void _handleUnauthorized() {
   _authRedirecting = true;
   SessionGlobal.usuarioId = null;
   SessionGlobal.nombreUsuario = null;
+  SessionGlobal.email = null;
   SessionGlobal.rol = null;
   ApiSession.token = null;
 
@@ -220,6 +221,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
         SessionGlobal.usuarioId = data['usuario_id'];
         SessionGlobal.nombreUsuario = data['nombre'];
+        SessionGlobal.email = data['email'];
         SessionGlobal.rol = data['rol'];
         ApiSession.token = data['access_token'];
         _authRedirecting = false;

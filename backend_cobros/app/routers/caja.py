@@ -145,7 +145,11 @@ def crear_cierre_dia(fecha: date = None, current_user: Usuario = Depends(get_cur
         total_cuotas_pagadas=ingreso_cuotas,
         total_cartulinas=ingreso_cartulinas,
         total_gastos=total_gastos,
-        saldo_neto=total_ingresos - total_gastos
+        saldo_neto=total_ingresos - total_gastos,
+        ruta="General",
+        base_total=0.0,
+        base_final=total_ingresos - total_gastos,
+        prestamos_total=0.0,
     )
     db.add(cierre)
     db.commit()
@@ -207,7 +211,12 @@ def historial_cierres(current_user: Usuario = Depends(get_current_user), db: Ses
             "total_gastos": c.total_gastos,
             "saldo_neto": c.saldo_neto,
             "fecha_creacion": c.fecha_creacion,
-            "cerrado": c.cerrado
+            "cerrado": c.cerrado,
+            "ruta": c.ruta,
+            "base_total": c.base_total,
+            "base_final": c.base_final,
+            "prestamos_total": c.prestamos_total,
+            "nota": c.nota,
         }
         for c in cierres
     ]

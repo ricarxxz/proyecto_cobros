@@ -15,7 +15,7 @@ from app.core.rutas import (
     totales_ruta,
 )
 from app.core.security import get_current_user, hash_password, verify_password
-from app.models import AperturaRuta, Usuario
+from app.models import AperturaRuta, RutaCobro, Usuario
 
 router = APIRouter()
 

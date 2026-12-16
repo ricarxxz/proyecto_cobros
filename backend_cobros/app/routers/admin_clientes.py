@@ -201,6 +201,7 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
         body = {}
 
     nombres = request.query_params.get("nombres") if request.query_params.get("nombres") is not None else (body.get("nombres") or nombres)
+    cedula = request.query_params.get("cedula") if request.query_params.get("cedula") is not None else body.get("cedula")
     telefono = request.query_params.get("telefono") if request.query_params.get("telefono") is not None else (body.get("telefono") or telefono)
     dia_cobro = request.query_params.get("dia_cobro") if request.query_params.get("dia_cobro") is not None else (body.get("dia_cobro") or dia_cobro)
     activo_raw = request.query_params.get("activo") if request.query_params.get("activo") is not None else body.get("activo")
@@ -211,6 +212,11 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
 
     if nombres:
         cliente.nombres = nombres
+    if cedula and cedula != cliente.cedula:
+        existe = db.query(Cliente).filter(Cliente.cedula == cedula).first()
+        if existe:
+            raise HTTPException(status_code=400, detail="Esa cédula ya está registrada")
+        cliente.cedula = cedula
     if telefono:
         cliente.telefono = telefono
     if dia_cobro:

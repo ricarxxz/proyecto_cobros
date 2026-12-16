@@ -134,17 +134,29 @@ class _VencidasScreenState extends State<VencidasScreen> {
     }
 
     try {
-      final resp = await apiPost(
-        Uri.parse(
-          '$apiBaseUrl/api/cobros/gestionar-cuota?cuota_id=${alerta['cuota_id']}&accion=pasar',
-        ),
-      );
+      final resp = accion == 'liquidar'
+          // Liquidar: salda todo el préstamo con un solo cobro.
+          ? await apiPost(
+              Uri.parse('$apiBaseUrl/api/cobros/registrar-pago'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'cuota_id': alerta['cuota_id'],
+                'cantidad_pagada': pendiente,
+                'tipo': 'liquidacion',
+              }),
+            )
+          // Extender: mueve el vencimiento 7 días (sin cobrar).
+          : await apiPost(
+              Uri.parse(
+                '$apiBaseUrl/api/cobros/gestionar-cuota?cuota_id=${alerta['cuota_id']}&accion=aplazar',
+              ),
+            );
       if (!mounted) return;
       if (resp.statusCode == 200) {
         _aviso(
           accion == 'liquidar'
-              ? 'Cuota liquidada'
-              : 'Cuota de ${cliente} aplazada 7 días',
+              ? 'Cuota liquidada: $cliente quedó al día'
+              : 'Cuota de $cliente aplazada 7 días',
         );
         _cargar();
         widget.onActualizado?.call();
