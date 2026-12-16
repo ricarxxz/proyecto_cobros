@@ -17,6 +17,7 @@ from app.core.rutas import (
 )
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import AperturaRuta, RutaCobro, Usuario
+from app.utils.tiempo import hoy_colombia
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ def listar_rutas(
     db: Session = Depends(get_db),
 ):
     """Rutas del sistema con su estado de hoy y el cuadre del día."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     asegurar_rutas(db)
     db.commit()
 
@@ -72,7 +73,7 @@ def abrir_ruta(
     `trabajador_id` se recibe como texto para tolerar el parámetro vacío
     (`trabajador_id=`) que enviaba el cliente y respondía 422.
     """
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     asegurar_rutas(db)
 
     ruta = db.query(RutaCobro).filter(RutaCobro.clave == clave).first()
@@ -145,7 +146,7 @@ def cerrar_cobro_ruta(
     db: Session = Depends(get_db),
 ):
     """Cierra el cobro del día de una ruta y guarda el cierre."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     ruta = db.query(RutaCobro).filter(RutaCobro.clave == clave).first()
     if not ruta:
         raise HTTPException(status_code=404, detail="Ruta no encontrada")
@@ -179,7 +180,7 @@ def estado_cobro(
 
     Si no hay ninguna, el usuario no puede cobrar.
     """
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     rutas = rutas_abiertas_del_usuario(db, current_user.id, dia)
     return {
         "puede_cobrar": len(rutas) > 0,

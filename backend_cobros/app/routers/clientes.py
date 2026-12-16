@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,7 +12,7 @@ from app.core.rutas import rutas_abiertas_del_usuario
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.helpers import (
+from app.utils.tiempo import hoy_colombia\nfrom app.utils.helpers import (
     _coerce_bool,
     calcular_cartulina,
     calcular_fecha_vencimiento,
@@ -157,7 +157,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     # Crear cuotas
     for i in range(1, datos.numero_cuotas + 1):
         fecha_vencimiento = calcular_fecha_vencimiento(
-            date.today(), i, datos.frecuencia
+            hoy_colombia(), i, datos.frecuencia
         )
         cuota = Cuota(
             prestamo_id=nuevo_prestamo.id,
@@ -172,7 +172,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     # Registrar ingreso de cartulina
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == admin_id,
-        IngresoDia.fecha == date.today()
+        IngresoDia.fecha == hoy_colombia()
     ).first()
     
     if not ingreso:
@@ -258,7 +258,7 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
 
     total_pagado = 0.0
     for c in datos.cuotas:
-        fecha_venc = c.fecha_vencimiento if c.fecha_vencimiento else calcular_fecha_vencimiento(date.today(), c.numero_cuota, FrecuenciaCuota(datos.frecuencia))
+        fecha_venc = c.fecha_vencimiento if c.fecha_vencimiento else calcular_fecha_vencimiento(hoy_colombia(), c.numero_cuota, FrecuenciaCuota(datos.frecuencia))
         cuota_db = Cuota(
             prestamo_id=nuevo_prestamo.id,
             numero_cuota=c.numero_cuota,
@@ -402,7 +402,7 @@ def clientes_por_ruta(
             .join(Prestamo, Prestamo.id == PagoCuota.prestamo_id)
             .filter(
                 Prestamo.cliente_id == c.id,
-                func.date(PagoCuota.fecha_pago) == date.today(),
+                func.date(PagoCuota.fecha_pago) == hoy_colombia(),
             )
             .count()
             > 0
@@ -444,7 +444,7 @@ def verificar_dia_disponible(current_user: Usuario = Depends(get_current_user), 
         "monday": "lunes", "tuesday": "martes", "wednesday": "miércoles",
         "thursday": "jueves", "friday": "viernes", "saturday": "sábado", "sunday": "domingo"
     }
-    today_spanish = dias_map.get(date.today().strftime("%A").lower(), date.today().strftime("%A").lower())
+    today_spanish = dias_map.get(hoy_colombia().strftime("%A").lower(), hoy_colombia().strftime("%A").lower())
     dias_admin = [d[0] for d in db.query(AdminDiaRegistro.dia).filter(AdminDiaRegistro.admin_id == usuario_id).all()]
     if len(dias_admin) == 0:
         return {"disponible": True, "dia": today_spanish, "dias_bloqueados": []}

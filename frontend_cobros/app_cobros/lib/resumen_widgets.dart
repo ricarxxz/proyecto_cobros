@@ -4,7 +4,9 @@ import 'dart:convert';
 
 import 'api_client.dart';
 import 'prestamos_widgets.dart';
+import 'remix_ui.dart';
 import 'theme.dart';
+import 'tiempo.dart';
 import 'widgets.dart';
 
 /// Pestaña "Resumen del Día": una tarjeta por ruta abierta con su cuadre y el
@@ -59,53 +61,90 @@ class _ResumenScreenState extends State<ResumenScreen> {
 
     final guardar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('Ingresar gasto'),
-          content: Column(
+      barrierColor: const Color(0x881E293B),
+      builder: (ctx) => RemixModalCard(
+        title: 'Ingresar gasto',
+        subtitle: 'Se descontará del saldo neto de este cobro',
+        onClose: () => Navigator.pop(ctx, false),
+        child: StatefulBuilder(
+          builder: (ctx, setState) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: conceptoCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Concepto',
-                  hintText: 'Ej. Tanqueo moto, almuerzo ruta...',
+                decoration: remixInput(
+                  label: 'Concepto',
+                  hint: 'Ej. Tanqueo moto, almuerzo ruta...',
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: valorCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Valor',
-                  hintText: 'Ej. 20.000',
+                decoration: remixInput(
+                  label: 'Valor',
+                  hint: 'Ej. 20.000',
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: categoria,
-                decoration: const InputDecoration(labelText: 'Categoría'),
+                decoration: remixInput(label: 'Categoría'),
                 items: const [
-                  DropdownMenuItem(value: 'Combustible', child: Text('Combustible')),
-                  DropdownMenuItem(value: 'Alimentación', child: Text('Alimentación')),
-                  DropdownMenuItem(value: 'Mantenimiento', child: Text('Mantenimiento')),
-                  DropdownMenuItem(value: 'Papelería', child: Text('Papelería')),
+                  DropdownMenuItem(
+                    value: 'Combustible',
+                    child: Text('Combustible'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Alimentación',
+                    child: Text('Alimentación'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Mantenimiento',
+                    child: Text('Mantenimiento'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Papelería',
+                    child: Text('Papelería'),
+                  ),
                   DropdownMenuItem(value: 'Otro', child: Text('Otro')),
                 ],
                 onChanged: (v) => setState(() => categoria = v ?? 'Otro'),
               ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RemixColors.gastos,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Guardar gasto'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Volver'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
-            ),
-          ],
         ),
       ),
     );
@@ -159,13 +198,9 @@ class _ResumenScreenState extends State<ResumenScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        RemixCard(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.borde),
-          ),
+          radius: 16,
           child: Row(
             children: [
               const Column(
@@ -221,14 +256,10 @@ class _ResumenScreenState extends State<ResumenScreen> {
           )
         else
           ..._cierres.map(
-            (c) => Container(
+            (c) => RemixCard(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.borde),
-              ),
+              radius: 14,
               child: Row(
                 children: [
                   Expanded(
@@ -236,7 +267,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${c['ruta'] ?? 'General'} · ${c['fecha_cierre']}',
+                          '${c['ruta'] ?? 'General'} · ${fechaColombia(c['fecha_cierre'])}',
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         Text(
@@ -266,14 +297,10 @@ class _ResumenScreenState extends State<ResumenScreen> {
 
   Widget _tarjetaRuta(dynamic ruta) {
     final t = (ruta['totales'] ?? {}) as Map<String, dynamic>;
-    return Container(
+    return RemixCard(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borde),
-      ),
+      radius: 16,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -286,7 +313,9 @@ class _ResumenScreenState extends State<ResumenScreen> {
             ),
           ),
           Text(
-            'Abierto ${ruta['abierta_at'] ?? 'hoy'}',
+            ruta['abierta_at'] == null
+                ? 'Abierto hoy'
+                : 'Abierto ${fechaHoraColombia(ruta['abierta_at'])}',
             style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 12),
@@ -316,8 +345,13 @@ class _ResumenScreenState extends State<ResumenScreen> {
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.azulMedio,
+                  backgroundColor: RemixColors.gastos,
+                  foregroundColor: Colors.white,
                   minimumSize: const Size(0, 42),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
                 onPressed: () => _agregarGasto(ruta['clave']),
@@ -340,9 +374,9 @@ class _ResumenScreenState extends State<ResumenScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.celeste,
+              color: RemixColors.celeste,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF9CCBF0)),
+              border: Border.all(color: RemixColors.celesteBorde),
             ),
             child: Row(
               children: [

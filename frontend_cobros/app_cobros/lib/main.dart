@@ -6,6 +6,8 @@ import 'app_styles.dart';
 import 'api_client.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'remix_ui.dart';
+import 'tiempo.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'cierre_dia_service.dart';
@@ -108,16 +110,7 @@ String obtenerTextoVistaClientes(bool esAdmin, String diaSeleccionado) {
 }
 
 String diaActualEspanol() {
-  const dias = {
-    DateTime.monday: 'lunes',
-    DateTime.tuesday: 'martes',
-    DateTime.wednesday: 'miércoles',
-    DateTime.thursday: 'jueves',
-    DateTime.friday: 'viernes',
-    DateTime.saturday: 'sábado',
-    DateTime.sunday: 'domingo',
-  };
-  return dias[DateTime.now().weekday] ?? 'lunes';
+  return diaSemanaColombia();
 }
 
 Future<bool> verificarBloqueo(BuildContext context, {String? mensaje}) async {
@@ -334,11 +327,11 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _panelMarca(ColorScheme scheme) {
+  Widget _panelMarca() {
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [scheme.primary, const Color(0xFF1E3A8A)],
+        gradient: const LinearGradient(
+          colors: [Color(0xFF2B458F), Color(0xFF213A7D), Color(0xFF172B61)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -438,7 +431,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _encabezadoMovil(ColorScheme scheme) {
+  Widget _encabezadoMovil() {
     return Container(
       width: double.infinity,
       padding: EdgeInsets.fromLTRB(
@@ -448,8 +441,8 @@ class _LoginScreenState extends State<LoginScreen> {
         34,
       ),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [scheme.primary, const Color(0xFF1E3A8A)],
+        gradient: const LinearGradient(
+          colors: [Color(0xFF2B458F), Color(0xFF213A7D), Color(0xFF172B61)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -546,10 +539,10 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(
-              labelText: 'Email',
-              hintText: 'correo@ejemplo.com',
-              prefixIcon: Icon(Icons.email_outlined),
+            decoration: remixInput(
+              label: 'Email',
+              hint: 'correo@ejemplo.com',
+              icon: Icons.email_outlined,
             ),
           ),
           const SizedBox(height: 16),
@@ -561,10 +554,10 @@ class _LoginScreenState extends State<LoginScreen> {
             onSubmitted: (_) {
               if (!_isLoading) _login();
             },
-            decoration: InputDecoration(
-              labelText: 'Contraseña',
-              prefixIcon: const Icon(Icons.lock_outline),
-              suffixIcon: IconButton(
+            decoration: remixInput(
+              label: 'Contraseña',
+              icon: Icons.lock_outline,
+              suffix: IconButton(
                 icon: Icon(
                   _obscurePassword
                       ? Icons.visibility_off_outlined
@@ -597,18 +590,35 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          ElevatedButton(
-            onPressed: _isLoading ? null : _login,
-            child: _isLoading
-                ? SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: scheme.onPrimary,
+          SizedBox(
+            height: 52,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: RemixColors.azulLogin,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: _isLoading ? null : _login,
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Ingresar',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
                     ),
-                  )
-                : const Text('Ingresar'),
+            ),
           ),
           if (_hasBiometricCredentials) ...[
             const SizedBox(height: 18),
@@ -668,7 +678,7 @@ class _LoginScreenState extends State<LoginScreen> {
           if (ancho) {
             return Row(
               children: [
-                Expanded(flex: 5, child: _panelMarca(scheme)),
+                Expanded(flex: 5, child: _panelMarca()),
                 Expanded(
                   flex: 4,
                   child: Center(
@@ -692,7 +702,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _encabezadoMovil(scheme),
+                _encabezadoMovil(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
                   child: _formulario(scheme),
@@ -946,7 +956,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   Icon(
                     Icons.lock_reset_rounded,
                     size: 56,
-                    color: scheme.primary,
+                    color: RemixColors.azulLogin,
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -972,13 +982,9 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: _paso == 0
-                          ? _buildPasoEmail()
-                          : _buildPasoReset(),
-                    ),
+                  RemixCard(
+                    padding: const EdgeInsets.all(20),
+                    child: _paso == 0 ? _buildPasoEmail() : _buildPasoReset(),
                   ),
                 ],
               ),
@@ -1000,16 +1006,24 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           onSubmitted: (_) {
             if (!_enviando) _enviarCodigo();
           },
-          decoration: const InputDecoration(
-            labelText: 'Correo electrónico',
-            hintText: 'correo@ejemplo.com',
-            prefixIcon: Icon(Icons.email_outlined),
+          decoration: remixInput(
+            label: 'Correo electrónico',
+            hint: 'correo@ejemplo.com',
+            icon: Icons.email_outlined,
           ),
         ),
         const SizedBox(height: 20),
         SizedBox(
-          height: 50,
-          child: FilledButton.icon(
+          height: 52,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: RemixColors.azulLogin,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
             onPressed: _enviando ? null : _enviarCodigo,
             icon: _enviando
                 ? const SizedBox(
@@ -1043,10 +1057,10 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
             fontWeight: FontWeight.w700,
             letterSpacing: 8,
           ),
-          decoration: const InputDecoration(
-            labelText: 'Código de 6 dígitos',
+          decoration: remixInput(
+            label: 'Código de 6 dígitos',
+            icon: Icons.pin_outlined,
             counterText: '',
-            prefixIcon: Icon(Icons.pin_outlined),
           ),
         ),
         const SizedBox(height: 16),
@@ -1054,10 +1068,10 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           controller: _passwordController,
           obscureText: _obscure,
           textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: 'Nueva contraseña',
-            prefixIcon: const Icon(Icons.lock_outline),
-            suffixIcon: IconButton(
+          decoration: remixInput(
+            label: 'Nueva contraseña',
+            icon: Icons.lock_outline,
+            suffix: IconButton(
               icon: Icon(
                 _obscure
                     ? Icons.visibility_off_outlined
@@ -1075,15 +1089,23 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           onSubmitted: (_) {
             if (!_isLoading) _cambiarPassword();
           },
-          decoration: const InputDecoration(
-            labelText: 'Confirmar contraseña',
-            prefixIcon: Icon(Icons.lock_reset_outlined),
+          decoration: remixInput(
+            label: 'Confirmar contraseña',
+            icon: Icons.lock_reset_outlined,
           ),
         ),
         const SizedBox(height: 20),
         SizedBox(
-          height: 50,
-          child: FilledButton.icon(
+          height: 52,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: RemixColors.azulLogin,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
             onPressed: _isLoading ? null : _cambiarPassword,
             icon: _isLoading
                 ? const SizedBox(
@@ -1231,47 +1253,41 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
               const Icon(
                 Icons.admin_panel_settings,
                 size: 80,
-                color: Colors.blue,
+                color: RemixColors.azulLogin,
               ),
               const SizedBox(height: 20),
               const Text(
                 "Registro de Administrador",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
               TextField(
                 controller: _nombreController,
-                decoration: const InputDecoration(
-                  labelText: "Nombre Completo",
-                  prefixIcon: Icon(Icons.person),
+                decoration: remixInput(
+                  label: "Nombre Completo",
+                  icon: Icons.person,
                 ),
               ),
               const SizedBox(height: 15),
               TextField(
                 controller: _emailController,
-                decoration: const InputDecoration(
-                  labelText: "Email",
-                  prefixIcon: Icon(Icons.email),
-                ),
+                decoration: remixInput(label: "Email", icon: Icons.email),
               ),
               const SizedBox(height: 15),
               TextField(
                 controller: _passwordController,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: "Contraseña",
-                  prefixIcon: Icon(Icons.lock),
-                ),
+                decoration: remixInput(label: "Contraseña", icon: Icons.lock),
               ),
               const SizedBox(height: 15),
               TextField(
                 controller: _mensajeController,
                 maxLength: 500,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: "Mensaje para el desarrollador (opcional)",
-                  prefixIcon: Icon(Icons.message),
+                decoration: remixInput(
+                  label: "Mensaje para el desarrollador (opcional)",
+                  icon: Icons.message,
                 ),
               ),
               const SizedBox(height: 10),
@@ -1283,12 +1299,26 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
               const SizedBox(height: 15),
               SizedBox(
                 width: double.infinity,
-                height: 50,
+                height: 52,
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _registro,
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: RemixColors.azulLogin,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
                   child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        )
                       : const Text("Solicitar Registro"),
                 ),
               ),
@@ -4223,7 +4253,7 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                   const Icon(Icons.calendar_today, size: 18, color: Colors.grey),
                   const SizedBox(width: 8),
                   Text(
-                    'Fecha del préstamo: ${DateTime.now().day.toString().padLeft(2, '0')}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().year}',
+                    'Fecha del préstamo: ${fechaColombia(DateTime.now())}',
                     style: const TextStyle(fontSize: 13, color: Colors.grey),
                   ),
                 ],
@@ -4699,7 +4729,7 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
             OutlinedButton.icon(
               icon: const Icon(Icons.calendar_month, size: 18),
               label: Text(
-                'Fecha del préstamo: ${_fechaPrestamo.day.toString().padLeft(2, '0')}/${_fechaPrestamo.month.toString().padLeft(2, '0')}/${_fechaPrestamo.year}',
+                'Fecha del préstamo: ${formatoFecha(_fechaPrestamo)}',
                 style: const TextStyle(fontSize: 13),
               ),
               onPressed: () async {
@@ -5238,7 +5268,7 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
                   const Icon(Icons.calendar_today, size: 18, color: Colors.grey),
                   const SizedBox(width: 8),
                   Text(
-                    'Fecha del préstamo: ${DateTime.now().day.toString().padLeft(2, '0')}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().year}',
+                    'Fecha del préstamo: ${fechaColombia(DateTime.now())}',
                     style: const TextStyle(fontSize: 13, color: Colors.grey),
                   ),
                 ],

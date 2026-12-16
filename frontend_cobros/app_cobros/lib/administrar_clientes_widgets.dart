@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'api_client.dart';
 import 'prestamos_widgets.dart';
+import 'remix_ui.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -75,78 +76,120 @@ class _AdministrarClientesScreenState extends State<AdministrarClientesScreen> {
 
     final guardar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('Editar información del cliente'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nombreCtrl,
-                  decoration: const InputDecoration(labelText: 'Nombre completo'),
+      barrierColor: const Color(0x881E293B),
+      builder: (ctx) => RemixModalCard(
+        title: 'Editar información del cliente',
+        subtitle: 'Actualiza los datos de contacto y cobro',
+        onClose: () => Navigator.pop(ctx, false),
+        child: StatefulBuilder(
+          builder: (ctx, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nombreCtrl,
+                decoration: remixInput(
+                  label: 'Nombre completo',
+                  icon: Icons.person_outline,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: cedulaCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Cédula'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: cedulaCtrl,
+                keyboardType: TextInputType.number,
+                decoration: remixInput(
+                  label: 'Cédula',
+                  icon: Icons.badge_outlined,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: telefonoCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Teléfono / WhatsApp',
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: telefonoCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: remixInput(
+                  label: 'Teléfono / WhatsApp',
+                  icon: Icons.phone_outlined,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: direccionCtrl,
+                decoration: remixInput(
+                  label: 'Dirección',
+                  icon: Icons.place_outlined,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: barrioCtrl,
+                decoration: remixInput(
+                  label: 'Barrio',
+                  icon: Icons.location_city_outlined,
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: dia,
+                decoration: remixInput(
+                  label: 'Día de cobro',
+                  icon: Icons.event_outlined,
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'lunes', child: Text('Lunes')),
+                  DropdownMenuItem(value: 'martes', child: Text('Martes')),
+                  DropdownMenuItem(
+                    value: 'miercoles',
+                    child: Text('Miércoles'),
                   ),
+                  DropdownMenuItem(value: 'jueves', child: Text('Jueves')),
+                  DropdownMenuItem(value: 'viernes', child: Text('Viernes')),
+                  DropdownMenuItem(value: 'sabado', child: Text('Sábado')),
+                  DropdownMenuItem(value: 'domingo', child: Text('Domingo')),
+                ],
+                onChanged: (v) => setState(() => dia = v ?? 'lunes'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notasCtrl,
+                maxLines: 2,
+                decoration: remixInput(
+                  label: 'Notas',
+                  icon: Icons.sticky_note_2_outlined,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: direccionCtrl,
-                  decoration: const InputDecoration(labelText: 'Dirección'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: barrioCtrl,
-                  decoration: const InputDecoration(labelText: 'Barrio'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: dia,
-                  decoration: const InputDecoration(labelText: 'Día de cobro'),
-                  items: const [
-                    DropdownMenuItem(value: 'lunes', child: Text('Lunes')),
-                    DropdownMenuItem(value: 'martes', child: Text('Martes')),
-                    DropdownMenuItem(
-                      value: 'miercoles',
-                      child: Text('Miércoles'),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Volver'),
+                      ),
                     ),
-                    DropdownMenuItem(value: 'jueves', child: Text('Jueves')),
-                    DropdownMenuItem(value: 'viernes', child: Text('Viernes')),
-                    DropdownMenuItem(value: 'sabado', child: Text('Sábado')),
-                    DropdownMenuItem(value: 'domingo', child: Text('Domingo')),
-                  ],
-                  onChanged: (v) => setState(() => dia = v ?? 'lunes'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: notasCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Notas'),
-                ),
-              ],
-            ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RemixColors.azulLogin,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Guardar'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Volver'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
-            ),
-          ],
         ),
       ),
     );

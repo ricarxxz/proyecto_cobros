@@ -4,7 +4,9 @@ import 'dart:convert';
 
 import 'api_client.dart';
 import 'prestamos_widgets.dart';
+import 'remix_ui.dart';
 import 'theme.dart';
+import 'tiempo.dart';
 
 /// Pantalla "Rutas: Abrir y Cerrar".
 ///
@@ -126,26 +128,27 @@ class _RutasScreenState extends State<RutasScreen> {
     var cerrarCobro = true;
     final cerrarCobroOk = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text('Cerrar cobro de ${ruta['nombre']}'),
-          content: Column(
+      barrierColor: const Color(0x881E293B),
+      builder: (ctx) => RemixModalCard(
+        title: 'Cerrar cobro de ${ruta['nombre']}',
+        subtitle: 'Confirma el cuadre del día',
+        onClose: () => Navigator.pop(ctx, false),
+        child: StatefulBuilder(
+          builder: (ctx, setState) => Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TextField(
                 controller: notaCtrl,
                 maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Nota de cierre (opcional)',
-                  hintText: 'Ej. Cuadre completo sin novedades',
+                decoration: remixInput(
+                  label: 'Nota de cierre (opcional)',
+                  hint: 'Ej. Cuadre completo sin novedades',
                 ),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  const Icon(Icons.check_box_outline_blank, size: 18),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Cerrar el cobro de ${ruta['nombre']} al confirmar',
@@ -158,19 +161,40 @@ class _RutasScreenState extends State<RutasScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Volver'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RemixColors.verde,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Confirmar cierre'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Volver'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.verde),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirmar cierre'),
-            ),
-          ],
         ),
       ),
     );
@@ -205,53 +229,90 @@ class _RutasScreenState extends State<RutasScreen> {
 
     final guardar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('Ingresar gasto'),
-          content: Column(
+      barrierColor: const Color(0x881E293B),
+      builder: (ctx) => RemixModalCard(
+        title: 'Ingresar gasto',
+        subtitle: 'Se descontará del saldo neto de este cobro',
+        onClose: () => Navigator.pop(ctx, false),
+        child: StatefulBuilder(
+          builder: (ctx, setState) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: conceptoCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Concepto',
-                  hintText: 'Ej. Tanqueo moto, almuerzo ruta, papelería...',
+                decoration: remixInput(
+                  label: 'Observación (¿de qué fue el gasto?)',
+                  hint: 'Ej. Tanqueo moto, almuerzo ruta, papelería...',
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: valorCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Valor',
-                  hintText: 'Ej. 20.000',
+                decoration: remixInput(
+                  label: 'Valor total (COP)',
+                  hint: '20.000',
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: categoria,
-                decoration: const InputDecoration(labelText: 'Categoría'),
+                decoration: remixInput(label: 'Categoría'),
                 items: const [
-                  DropdownMenuItem(value: 'Combustible', child: Text('Combustible')),
-                  DropdownMenuItem(value: 'Alimentación', child: Text('Alimentación')),
-                  DropdownMenuItem(value: 'Mantenimiento', child: Text('Mantenimiento')),
-                  DropdownMenuItem(value: 'Papelería', child: Text('Papelería')),
+                  DropdownMenuItem(
+                    value: 'Combustible',
+                    child: Text('Combustible'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Alimentación',
+                    child: Text('Alimentación'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Mantenimiento',
+                    child: Text('Mantenimiento'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Papelería',
+                    child: Text('Papelería'),
+                  ),
                   DropdownMenuItem(value: 'Otro', child: Text('Otro')),
                 ],
                 onChanged: (v) => setState(() => categoria = v ?? 'Otro'),
               ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RemixColors.gastos,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Guardar gasto'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Volver'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
-            ),
-          ],
         ),
       ),
     );
@@ -309,7 +370,7 @@ class _RutasScreenState extends State<RutasScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Fecha: ${DateTime.now().toIso8601String().substring(0, 10)}',
+                'Fecha: ${fechaLargaColombia()}',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -332,13 +393,9 @@ class _RutasScreenState extends State<RutasScreen> {
   }
 
   Widget _tarjeta({required Widget child}) {
-    return Container(
+    return RemixCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.borde),
-      ),
+      radius: 18,
       child: child,
     );
   }
@@ -353,57 +410,13 @@ class _RutasScreenState extends State<RutasScreen> {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          InkWell(
+          RemixAccordionHeader(
+            title: 'Abrir',
+            subtitle:
+                '${cerradas.length} ${cerradas.length == 1 ? 'ruta disponible' : 'rutas disponibles'}',
+            icon: Icons.lock_open_rounded,
+            expanded: _abrirExpandido,
             onTap: () => setState(() => _abrirExpandido = !_abrirExpandido),
-            child: Container(
-              color: AppColors.moradoClaro,
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: const Icon(
-                      Icons.lock_open_rounded,
-                      color: Color(0xFFE9D5FF),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Abrir',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          '${cerradas.length} '
-                          '${cerradas.length == 1 ? 'ruta disponible hoy' : 'rutas disponibles hoy'}',
-                          style: const TextStyle(
-                            color: Color(0xFFD8B4FE),
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    _abrirExpandido ? Icons.expand_less : Icons.expand_more,
-                    color: const Color(0xFFD8B4FE),
-                  ),
-                ],
-              ),
-            ),
           ),
           if (_abrirExpandido)
             Padding(
@@ -448,9 +461,9 @@ class _RutasScreenState extends State<RutasScreen> {
                       children: [
                         DropdownButtonFormField<String>(
                           initialValue: _rutaSel.isEmpty ? null : _rutaSel,
-                          decoration: const InputDecoration(
-                            labelText: 'Día o ruta que se va a abrir',
-                            prefixIcon: Icon(Icons.event_outlined),
+                          decoration: remixInput(
+                            label: 'Día o ruta que se va a abrir',
+                            icon: Icons.event_outlined,
                           ),
                           items: cerradas
                               .map(
@@ -465,9 +478,9 @@ class _RutasScreenState extends State<RutasScreen> {
                         const SizedBox(height: 14),
                         DropdownButtonFormField<int>(
                           initialValue: _trabajadorSel,
-                          decoration: const InputDecoration(
-                            labelText: 'Trabajador asignado',
-                            prefixIcon: Icon(Icons.person),
+                          decoration: remixInput(
+                            label: 'Trabajador asignado',
+                            icon: Icons.person,
                           ),
                           items: _trabajadores
                               .map(
@@ -483,10 +496,10 @@ class _RutasScreenState extends State<RutasScreen> {
                         TextField(
                           controller: _baseCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Base para iniciar el día (manual, COP)',
-                            prefixIcon: Icon(Icons.payments_outlined),
-                            hintText: 'Ej. 150.000 o deja en 0',
+                          decoration: remixInput(
+                            label: 'Base para iniciar el día (manual, COP)',
+                            icon: Icons.payments_outlined,
+                            hint: 'Ej. 150.000 o deja en 0',
                           ),
                           onChanged: _onBaseChanged,
                         ),
@@ -501,8 +514,13 @@ class _RutasScreenState extends State<RutasScreen> {
                         const SizedBox(height: 16),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.morado,
+                            backgroundColor: RemixColors.morado,
+                            foregroundColor: Colors.white,
                             minimumSize: const Size(0, 48),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                           onPressed: _rutaSel.isEmpty ? null : _abrirRuta,
                           icon: const Icon(Icons.lock_open_rounded, size: 18),
@@ -653,14 +671,10 @@ class _RutasScreenState extends State<RutasScreen> {
 
   Widget _tarjetaRuta(dynamic ruta) {
     final t = (ruta['totales'] ?? {}) as Map<String, dynamic>;
-    return Container(
+    return RemixCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borde),
-      ),
+      radius: 16,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -679,8 +693,10 @@ class _RutasScreenState extends State<RutasScreen> {
                       ),
                     ),
                     Text(
-                      'Abierto ${ruta['abierta_at'] ?? 'hoy'}'
-                      '${ruta['trabajador'] != null ? ' · Trabajador: ${ruta['trabajador']['nombre']}' : ''}',
+                      ruta['abierta_at'] == null
+                          ? 'Abierto hoy'
+                          : 'Abierto ${fechaHoraColombia(ruta['abierta_at'])}'
+                          '${ruta['trabajador'] != null ? ' · Trabajador: ${ruta['trabajador']['nombre']}' : ''}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: Color(0xFF64748B),
@@ -742,9 +758,9 @@ class _RutasScreenState extends State<RutasScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.celeste,
+              color: RemixColors.celeste,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF9CCBF0)),
+              border: Border.all(color: RemixColors.celesteBorde),
             ),
             child: Row(
               children: [
