@@ -44,6 +44,11 @@ def listar_clientes_admin(
             "dia_cobro": c.dia_cobro,
             "activo": c.activo,
             "fecha_creacion": c.fecha_creacion,
+            "direccion": c.direccion,
+            "barrio": c.barrio,
+            "notas": c.notas,
+            "frecuencia": c.frecuencia or "semanal",
+            "ruta": c.ruta,
             "deuda_total": deuda_total
         }
         if frecuencia:
@@ -118,6 +123,7 @@ def alertas_cuotas_vencidas(current_user: Usuario = Depends(get_current_user), d
             "cliente_id": cliente.id,
             "cliente_nombre": cliente.nombres,
             "cliente_dia_cobro": cliente.dia_cobro,
+            "cliente_telefono": cliente.telefono,
             "cedula": cliente.cedula,
             "numero_cuota": cuota.numero_cuota,
             "total_cuotas": db.query(Cuota).filter(Cuota.prestamo_id == pid).count(),
@@ -199,6 +205,9 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
     dia_cobro = request.query_params.get("dia_cobro") if request.query_params.get("dia_cobro") is not None else (body.get("dia_cobro") or dia_cobro)
     activo_raw = request.query_params.get("activo") if request.query_params.get("activo") is not None else body.get("activo")
     activo = _coerce_bool(activo_raw) if activo_raw is not None else activo
+    direccion = request.query_params.get("direccion") if request.query_params.get("direccion") is not None else body.get("direccion")
+    barrio = request.query_params.get("barrio") if request.query_params.get("barrio") is not None else body.get("barrio")
+    notas = request.query_params.get("notas") if request.query_params.get("notas") is not None else body.get("notas")
 
     if nombres:
         cliente.nombres = nombres
@@ -208,6 +217,12 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
         cliente.dia_cobro = dia_cobro
     if activo is not None:
         cliente.activo = activo
+    if direccion is not None:
+        cliente.direccion = direccion
+    if barrio is not None:
+        cliente.barrio = barrio
+    if notas is not None:
+        cliente.notas = notas
 
     db.commit()
     db.refresh(cliente)

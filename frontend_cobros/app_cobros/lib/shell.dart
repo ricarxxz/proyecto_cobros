@@ -4,7 +4,14 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Secciones del menú lateral.
-enum AppSection { resumen, clientes, vencidas, rutas, trabajadores }
+enum AppSection {
+  resumen,
+  clientes,
+  administrarClientes,
+  vencidas,
+  rutas,
+  trabajadores,
+}
 
 /// Pestañas inferiores (móvil).
 enum AppTab { clientes, vencidas, resumen }
@@ -13,6 +20,7 @@ enum AppTab { clientes, vencidas, resumen }
 ///
 /// Sigue el mockup "Remix Tu Cobro": header azul (morado en la sección de
 /// rutas), tarjeta de usuario en el drawer y barra de tabs inferior en móvil.
+/// El menú cambia según el rol: el administrador administra, el cobrador cobra.
 class AppShell extends StatefulWidget {
   final String userName;
   final String userRole;
@@ -22,12 +30,17 @@ class AppShell extends StatefulWidget {
   final AppTab tab;
   final int vencidasCount;
   final Widget child;
+  final bool esAdmin;
+  final List<String> rutasAsignadas;
   final VoidCallback? onRefresh;
   final ValueChanged<AppSection>? onSelectSection;
   final ValueChanged<AppTab>? onSelectTab;
   final VoidCallback? onAbrirCliente;
+  final VoidCallback? onAdministrarClientes;
   final VoidCallback? onAbrirClienteAnterior;
   final VoidCallback? onNuevoPrestamo;
+  final VoidCallback? onRegistrarTrabajador;
+  final VoidCallback? onAdministrarTrabajadores;
   final VoidCallback? onPerfil;
   final VoidCallback? onCerrarSesion;
 
@@ -41,12 +54,17 @@ class AppShell extends StatefulWidget {
     this.userEmail,
     this.userAvatarUrl,
     this.vencidasCount = 0,
+    this.esAdmin = true,
+    this.rutasAsignadas = const [],
     this.onRefresh,
     this.onSelectSection,
     this.onSelectTab,
     this.onAbrirCliente,
+    this.onAdministrarClientes,
     this.onAbrirClienteAnterior,
     this.onNuevoPrestamo,
+    this.onRegistrarTrabajador,
+    this.onAdministrarTrabajadores,
     this.onPerfil,
     this.onCerrarSesion,
   });
@@ -63,7 +81,9 @@ class _AppShellState extends State<AppShell> {
       case AppSection.resumen:
         return 'Resumen del Día';
       case AppSection.clientes:
-        return 'Clientes';
+        return 'Mis Cobros';
+      case AppSection.administrarClientes:
+        return 'Administrar Clientes';
       case AppSection.vencidas:
         return 'Cuotas Vencidas';
       case AppSection.rutas:
@@ -186,13 +206,89 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _menuLateral({required bool escritorio}) {
-    final item = _ItemMenu(
-      icono: Icons.person_pin_circle_outlined,
-      color: AppColors.morado,
-      texto: 'Trabajadores',
-      activo: widget.section == AppSection.trabajadores,
-      onTap: () => _ir(AppSection.trabajadores),
-    );
+    final items = widget.esAdmin
+        ? <Widget>[
+            _ItemMenu(
+              icono: Icons.person_pin_circle_outlined,
+              color: AppColors.morado,
+              texto: 'Trabajadores',
+              activo: widget.section == AppSection.trabajadores,
+              onTap: () => _ir(AppSection.trabajadores),
+            ),
+            _ItemMenu(
+              icono: Icons.person_add_alt,
+              color: AppColors.morado,
+              texto: 'Registrar Trabajador',
+              onTap: () {
+                setState(() => _drawerAbierto = false);
+                widget.onRegistrarTrabajador?.call();
+              },
+            ),
+            _ItemMenu(
+              icono: Icons.manage_accounts_outlined,
+              color: AppColors.azulMedio,
+              texto: 'Administrar Trabajadores',
+              onTap: () {
+                setState(() => _drawerAbierto = false);
+                widget.onAdministrarTrabajadores?.call();
+              },
+            ),
+            _ItemMenu(
+              icono: Icons.calendar_month_outlined,
+              color: AppColors.ambar,
+              texto: 'Rutas: Abrir y Cerrar',
+              activo: widget.section == AppSection.rutas,
+              onTap: () => _ir(AppSection.rutas),
+            ),
+            _ItemMenu(
+              icono: Icons.person_add_alt,
+              color: const Color(0xFF2E7D32),
+              texto: 'Registrar Cliente',
+              onTap: () {
+                setState(() => _drawerAbierto = false);
+                widget.onAbrirCliente?.call();
+              },
+            ),
+            _ItemMenu(
+              icono: Icons.groups_outlined,
+              color: AppColors.header,
+              texto: 'Administrar Clientes',
+              activo: widget.section == AppSection.administrarClientes,
+              onTap: () => _ir(AppSection.administrarClientes),
+            ),
+            _ItemMenu(
+              icono: Icons.menu_book_outlined,
+              color: const Color(0xFF8D6E63),
+              texto: 'Cliente Anterior',
+              onTap: () {
+                setState(() => _drawerAbierto = false);
+                widget.onAbrirClienteAnterior?.call();
+              },
+            ),
+            _ItemMenu(
+              icono: Icons.bar_chart_rounded,
+              color: const Color(0xFF2E7D32),
+              texto: 'Resumen del Día',
+              activo: widget.section == AppSection.resumen,
+              onTap: () => _ir(AppSection.resumen),
+            ),
+          ]
+        : <Widget>[
+            _ItemMenu(
+              icono: Icons.people_alt_outlined,
+              color: AppColors.header,
+              texto: 'Mis Cobros',
+              activo: widget.section == AppSection.clientes,
+              onTap: () => _ir(AppSection.clientes),
+            ),
+            _ItemMenu(
+              icono: Icons.bar_chart_rounded,
+              color: const Color(0xFF2E7D32),
+              texto: 'Resumen del Día',
+              activo: widget.section == AppSection.resumen,
+              onTap: () => _ir(AppSection.resumen),
+            ),
+          ];
 
     return Material(
       color: Colors.white,
@@ -272,57 +368,7 @@ class _AppShellState extends State<AppShell> {
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                children: [
-                  item,
-                  _ItemMenu(
-                    icono: Icons.calendar_month_outlined,
-                    color: AppColors.ambar,
-                    texto: 'Rutas: Abrir y Cerrar',
-                    activo: widget.section == AppSection.rutas,
-                    onTap: () => _ir(AppSection.rutas),
-                  ),
-                  _ItemMenu(
-                    icono: Icons.person_add_alt,
-                    color: const Color(0xFF2E7D32),
-                    texto: 'Registrar Cliente',
-                    onTap: () {
-                      setState(() => _drawerAbierto = false);
-                      widget.onAbrirCliente?.call();
-                    },
-                  ),
-                  _ItemMenu(
-                    icono: Icons.menu_book_outlined,
-                    color: const Color(0xFF8D6E63),
-                    texto: 'Cliente Anterior (Libro)',
-                    onTap: () {
-                      setState(() => _drawerAbierto = false);
-                      widget.onAbrirClienteAnterior?.call();
-                    },
-                  ),
-                  _ItemMenu(
-                    icono: Icons.warning_amber_rounded,
-                    color: AppColors.rojo,
-                    texto: 'Cuotas Vencidas',
-                    activo: widget.section == AppSection.vencidas,
-                    onTap: () => _ir(AppSection.vencidas),
-                  ),
-                  _ItemMenu(
-                    icono: Icons.credit_card,
-                    color: const Color(0xFFEF6C00),
-                    texto: 'Nuevo Préstamo',
-                    onTap: () {
-                      setState(() => _drawerAbierto = false);
-                      widget.onNuevoPrestamo?.call();
-                    },
-                  ),
-                  _ItemMenu(
-                    icono: Icons.bar_chart_rounded,
-                    color: const Color(0xFF2E7D32),
-                    texto: 'Resumen del Día',
-                    activo: widget.section == AppSection.resumen,
-                    onTap: () => _ir(AppSection.resumen),
-                  ),
-                ],
+                children: items,
               ),
             ),
             const Divider(height: 1),

@@ -32,9 +32,9 @@ def registrar_pago(
 ):
     """Registra el cobro de una cuota.
 
-    Tipos: "cuota" (una cuota), "abono" (pago parcial) y "liquidacion"
-    (saldar todo el pr?stamo). Los cobradores solo pueden cobrar si tienen una
-    ruta abierta ese d?a.
+    Tipos: "cuota" (una cuota, o un pago parcial si se cobra menos) y
+    "liquidacion" (saldar todo el préstamo). Los cobradores solo pueden cobrar
+    si tienen una ruta abierta ese día.
     """
     usuario_id = current_user.id
     cuota = db.query(Cuota).filter(Cuota.id == pago.cuota_id).first()
@@ -43,7 +43,7 @@ def registrar_pago(
 
     prestamo = db.query(Prestamo).filter(Prestamo.id == cuota.prestamo_id).first()
     if not prestamo:
-        raise HTTPException(status_code=404, detail="Pr?stamo no encontrado")
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
 
     cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id).first()
     if not cliente:
@@ -65,13 +65,13 @@ def registrar_pago(
 
     tipo = (pago.tipo or "cuota").strip().lower()
     if tipo not in ("cuota", "abono", "liquidacion"):
-        raise HTTPException(status_code=400, detail="Tipo de cobro no v?lido")
+        raise HTTPException(status_code=400, detail="Tipo de cobro no válido")
 
     cantidad = round(pago.cantidad_pagada or 0.0, 2)
     cartulina = round(pago.cartulina or 0.0, 2)
 
     if tipo == "liquidacion":
-        # Se salda todo el pr?stamo: el pago se aplica sobre la primera cuota
+        # Se salda todo el préstamo: el pago se aplica sobre la primera cuota
         # pendiente y el excedente salda las siguientes.
         pendiente_total = round(
             sum(
@@ -82,7 +82,7 @@ def registrar_pago(
             2,
         )
         if pendiente_total <= 0:
-            raise HTTPException(status_code=400, detail="El pr?stamo no tiene saldo pendiente")
+            raise HTTPException(status_code=400, detail="El préstamo no tiene saldo pendiente")
         cantidad = pendiente_total
         primera_pendiente = (
             db.query(Cuota)
@@ -111,7 +111,7 @@ def registrar_pago(
     restante = round(cuota.valor_cuota - cuota.valor_pagado, 2)
 
     if restante <= 0:
-        # Pag? completo o con exceso
+        # Pagó completo o con exceso
         exceso = abs(restante)
         cuota.valor_pagado = cuota.valor_cuota
         cuota.valor_pendiente = 0
@@ -140,7 +140,7 @@ def registrar_pago(
                     sig.valor_pendiente = round(sig.valor_cuota - sig.valor_pagado, 2)
                     exceso = 0
     else:
-        # Pag? menos de lo que vale la cuota
+        # Pagó menos de lo que vale la cuota
         falta = restante
         cuota.valor_pendiente = falta
 
@@ -159,7 +159,7 @@ def registrar_pago(
     # Recalcular deuda real desde las cuotas pendientes.
     recalcular_deuda_prestamo(db, prestamo)
 
-    # Registrar ingreso del d?a
+    # Registrar ingreso del día
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == usuario_id,
         IngresoDia.fecha == date.today()

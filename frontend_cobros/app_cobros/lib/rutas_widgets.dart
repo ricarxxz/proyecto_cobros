@@ -115,7 +115,8 @@ class _RutasScreenState extends State<RutasScreen> {
 
   Future<void> _cerrarRuta(dynamic ruta) async {
     final notaCtrl = TextEditingController();
-    final cerrarCobro = await showDialog<bool>(
+    var cerrarCobro = true;
+    final cerrarCobroOk = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
@@ -166,7 +167,7 @@ class _RutasScreenState extends State<RutasScreen> {
       ),
     );
 
-    if (cerrarCobro != true || !mounted) return;
+    if (cerrarCobroOk != true || !mounted) return;
 
     try {
       final resp = await apiPost(
@@ -410,9 +411,9 @@ class _RutasScreenState extends State<RutasScreen> {
                           ),
                           items: cerradas
                               .map(
-                                (r) => DropdownMenuItem(
-                                  value: r['clave'],
-                                  child: Text(r['nombre']),
+                                (r) => DropdownMenuItem<String>(
+                                  value: r['clave'] as String,
+                                  child: Text('${r['nombre']}'),
                                 ),
                               )
                               .toList(),
@@ -423,7 +424,7 @@ class _RutasScreenState extends State<RutasScreen> {
                           initialValue: _trabajadorSel,
                           decoration: const InputDecoration(
                             labelText: 'Trabajador asignado',
-                            prefixIcon: Icon(Icons.person_check_outlined),
+                            prefixIcon: Icon(Icons.person),
                           ),
                           items: _trabajadores
                               .map(

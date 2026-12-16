@@ -11,6 +11,8 @@ import 'dart:async';
 import 'cierre_dia_service.dart';
 import 'biometric_service.dart';
 import 'prestamos_widgets.dart';
+import 'home_screen.dart';
+import 'session.dart';
 
 String formatearDinero(dynamic valor) {
   if (valor == null) return '\$0';
@@ -94,11 +96,7 @@ void main() {
 }
 
 // ============= SESIÓN GLOBAL =============
-class SessionGlobal {
-  static int? usuarioId;
-  static String? nombreUsuario;
-  static String? rol;
-}
+// La clase SessionGlobal vive en lib/session.dart (la usan varias pantallas).
 
 String obtenerTextoVistaClientes(bool esAdmin, String diaSeleccionado) {
   if (esAdmin) {
@@ -231,9 +229,14 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         if (mounted) {
+          // El desarrollador conserva su panel propio; admin y cobrador usan la
+          // pantalla nueva (3 pestañas + rutas).
+          final destino = SessionGlobal.rol == 'desarrollador'
+              ? const MenuPrincipal()
+              : const HomeScreen();
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(builder: (_) => const MenuPrincipal()),
+            MaterialPageRoute(builder: (_) => destino),
           );
         }
       } else {

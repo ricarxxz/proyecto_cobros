@@ -170,6 +170,39 @@ alembic revision -m "..."  # crear migración vacía para escribirla a mano
   una BD vacía aplica solo `alembic upgrade head` y conviene quitar ese `create_all` de
   `app/core/database.py`.
 
+### Rutas de cobro (abrir y cerrar)
+
+El cobro se organiza por **rutas**: un día de la semana (lunes…domingo) o un flujo
+(diarios, quincenales, mensuales).
+
+- **Abrir** (menú "Rutas: Abrir y Cerrar"): se elige la ruta, el trabajador y la **base en
+  efectivo** con la que se sale. Una ruta de día solo se puede abrir **ese día** (la del lunes, los
+  lunes); las de flujo se abren cualquier día. La base queda guardada por **ruta y fecha**.
+- **Cobrar** (pestaña "Mis Cobros"): solo se puede cobrar si el trabajador tiene una ruta abierta
+  ese día. Los tipos de cobro son **Cuota** (o pago parcial) y **Liquidar** (saldar el préstamo).
+  Si se cobra menos de la cuota, lo que falta se traslada a la cuota siguiente; si se cobra de más,
+  el excedente salda las cuotas siguientes.
+- **Cerrar**: por cada ruta abierta se ve el cuadre (base, prestado, cuotas, cartulina, gastos) y el
+  **Total de base = base + cobrado − prestado − gastos**. Al confirmar se guarda el cierre del día
+  para esa ruta y la ruta queda cerrada.
+
+Endpoints: `GET /api/rutas`, `POST /api/rutas/{clave}/abrir`, `POST /api/rutas/{clave}/cerrar`,
+`GET /api/rutas/estado-cobro`, `GET /api/clientes/por-ruta`.
+
+### Estructura del frontend
+
+| Archivo | Contenido |
+| --- | --- |
+| `lib/shell.dart` | Sidebar de escritorio, drawer en móvil y 3 pestañas (Clientes, Vencidas, Resumen) |
+| `lib/home_screen.dart` | Pantalla principal por rol + registro de cliente en 2 pasos (cliente → préstamo) |
+| `lib/rutas_widgets.dart` | Abrir y cerrar rutas, con el cuadre del día |
+| `lib/clientes_widgets.dart` | Lista de clientes de la ruta, filtros, reordenamiento y cobro |
+| `lib/vencidas_widgets.dart` | Vencidas con WhatsApp y "Resolver" (liquidar, extender, interés) |
+| `lib/resumen_widgets.dart` | Resumen por ruta e historial de cierres |
+| `lib/trabajadores_widgets.dart` | Trabajadores con sus rutas y base, y la pantalla de perfil |
+| `lib/administrar_clientes_widgets.dart` | Administrar clientes: lista, edición e historial |
+| `lib/prestamos_widgets.dart` | Historial por cliente, detalle de préstamo e interés de mora |
+
 ### Deuda de los préstamos
 
 La deuda se calcula desde las cuotas (`app/core/prestamos.py`), no desde un `SUM` sobre la base de
