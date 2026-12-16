@@ -29,18 +29,6 @@ class _ClientesScreenState extends State<ClientesScreen> {
   String _ruta = '';
   String _frecuencia = 'todas';
   String _busqueda = '';
-  bool _arrastrando = false;
-
-  static const _dias = [
-    'Todos',
-    'Lunes',
-    'Martes',
-    'Miércoles',
-    'Jueves',
-    'Viernes',
-    'Sábado',
-    'Domingo',
-  ];
 
   @override
   void initState() {
@@ -62,11 +50,12 @@ class _ClientesScreenState extends State<ClientesScreen> {
           ? jsonDecode(respEstado.body)
           : {'puede_cobrar': true};
 
+      final abiertas = rutas.where((r) => r['abierta'] == true).toList();
       if (widget.rutaInicial != null && widget.rutaInicial!.isNotEmpty) {
         _ruta = widget.rutaInicial!;
-      } else if (_ruta.isEmpty) {
-        final abiertas = rutas.where((r) => r['abierta'] == true).toList();
-        if (abiertas.isNotEmpty) _ruta = abiertas.first['clave'];
+      } else if (_ruta.isEmpty ||
+          !abiertas.any((r) => r['clave'] == _ruta)) {
+        _ruta = abiertas.isNotEmpty ? abiertas.first['clave'] : '';
       }
 
       final params = <String, String>{
@@ -84,7 +73,16 @@ class _ClientesScreenState extends State<ClientesScreen> {
 
       setState(() {
         _rutas = rutas;
-        _clientes = resp.statusCode == 200 ? jsonDecode(resp.body) : [];
+        final lista = resp.statusCode == 200 ? jsonDecode(resp.body) : [];
+        _clientes = (lista as List<dynamic>).toList()
+          ..sort((a, b) {
+            final pa = a['pagado_hoy'] == true ? 1 : 0;
+            final pb = b['pagado_hoy'] == true ? 1 : 0;
+            if (pa != pb) return pa - pb;
+            final oa = (a['orden'] as num?)?.toDouble() ?? 0;
+            final ob = (b['orden'] as num?)?.toDouble() ?? 0;
+            return oa.compareTo(ob);
+          });
         _puedeCobrar = estado['puede_cobrar'] != false;
       });
     } catch (e) {
@@ -344,40 +342,482 @@ class _ClientesScreenState extends State<ClientesScreen> {
               ],
             ),
           ),
-        _filtros(),
-        const SizedBox(height: 12),
         _buscador(),
+        const SizedBox(height: 10),
+        _filtros(),
         const SizedBox(height: 12),
         if (_clientes.isEmpty)
           const EmptyState(
             icon: Icons.people_outline,
             title: 'Sin clientes',
-            message: 'No hay clientes en esta ruta con los filtros elegidos.',
+            message: 'No hay clientes en la ruta abierta con los filtros elegidos.',
           )
-        else
-          ...List.generate(_clientes.length, (i) {
-            final cliente = _clientes[i];
-            return _TarjetaCliente(
-              cliente: cliente,
-              arrastrable: !_arrastrando,
-              onCobrar: () => _cobrar(cliente),
-              onAplazar: () => _aplazar(cliente),
-              onSubir: i > 0 ? () => _intercambiar(i, i - 1) : null,
-              onBajar: i < _clientes.length - 1
-                  ? () => _intercambiar(i, i + 1)
-                  : null,
-              onArrastrarInicio: () => setState(() => _arrastrando = true),
-              onArrastrarFin: () => setState(() => _arrastrando = false),
-            );
-          }),
+        else ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_clientes.length} ${_clientes.length == 1 ? 'cliente en ruta' : 'clientes en ruta'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.drag_indicator,
+                  size: 15,
+                  color: Color(0xFF94A3B8),
+                ),
+                const SizedBox(width: 4),
+                const Text(
+                  'Mantén y arrastra para ordenar',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          _listaClientes(),
+        ],
       ],
     );
   }
 
+  Widget _listaClientes() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.borde),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < _clientes.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: Color(0xFFEAEFF5)),
+            _filaArrastrable(i),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _filaArrastrable(int i) {
+    final cliente = _clientes[i];
+    final id = '${cliente['id']}';
+    final fila = _FilaCliente(
+      cliente: cliente,
+      indice: i,
+      onTap: () => _abrirResumen(cliente),
+    );
+
+    if (_clientes.length < 2) return fila;
+
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) {
+        if (details.data == id) return false;
+        final from = _clientes.indexWhere((c) => '${c['id']}' == details.data);
+        if (from != -1 && from != i) _intercambiar(from, i);
+        return false;
+      },
+      builder: (context, candidatos, _) {
+        final resaltada = candidatos.isNotEmpty;
+        return LongPressDraggable<String>(
+          data: id,
+          delay: const Duration(milliseconds: 250),
+          feedback: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: MediaQuery.of(context).size.width - 56,
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF3B82F6), width: 2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.drag_indicator,
+                    size: 20,
+                    color: Color(0xFF3B82F6),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${cliente['nombres']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: 0.35, child: fila),
+          child: Container(
+            color: resaltada ? const Color(0xFFEFF6FF) : Colors.transparent,
+            child: fila,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _abrirResumen(dynamic cliente) async {
+    final cuota = cliente['proxima_cuota'];
+    final deuda = (cliente['deuda_total'] as num?)?.toDouble() ?? 0;
+    final valorCuota = (cliente['valor_cuota'] as num?)?.toDouble() ?? 0;
+    final frecuencia = '${cliente['frecuencia'] ?? 'semanal'}';
+    final dia = '${cliente['dia_cobro'] ?? ''}';
+    final barrio = '${cliente['barrio'] ?? ''}';
+    final direccion = '${cliente['direccion'] ?? ''}';
+    final telefono = '${cliente['telefono'] ?? ''}';
+    final pendientes = (cliente['cuotas_pendientes'] as num?)?.toInt() ?? 0;
+    final pagadas = (cliente['cuotas_pagadas'] as num?)?.toInt() ?? 0;
+    final totales = (cliente['cuotas_totales'] as num?)?.toInt() ?? 0;
+    final capital = (cliente['capital'] as num?)?.toDouble() ?? 0;
+    final progreso = totales > 0 ? (pagadas / totales).clamp(0.0, 1.0) : 0.0;
+    final ubicacion =
+        [direccion, barrio].where((e) => e.trim().isNotEmpty).join(', ');
+    final horario = frecuencia.toLowerCase() == 'semanal'
+        ? '${_cap(dia)} · Semanal'
+        : 'Cobro ${_cap(frecuencia)}';
+
+    final accion = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${cliente['nombres']}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 20,
+                      color: Color(0xFF94A3B8),
+                    ),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              if (ubicacion.isNotEmpty)
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.place_outlined,
+                      size: 14,
+                      color: Color(0xFF94A3B8),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        ubicacion,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.phone_outlined,
+                    size: 14,
+                    color: Color(0xFF94A3B8),
+                  ),
+                  const SizedBox(width: 6),
+                  if (telefono.isNotEmpty) ...[
+                    Text(
+                      telefono,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF3B82F6),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        '·',
+                        style: TextStyle(color: Color(0xFF94A3B8)),
+                      ),
+                    ),
+                  ],
+                  Expanded(
+                    child: Text(
+                      horario,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F6FA),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: cuota == null
+                    ? const Text(
+                        'Este cliente no tiene cuotas pendientes por cobrar.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF64748B),
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Préstamo ${_cap(frecuencia)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              Text(
+                                totales > 0
+                                    ? 'Cuota $pagadas/$totales'
+                                    : '$pendientes ${pendientes == 1 ? 'cuota' : 'cuotas'} pendientes',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF334155),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Valor cuota',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    Text(
+                                      formatoMonto(valorCuota),
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    const Text(
+                                      'Saldo pendiente',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    Text(
+                                      formatoMonto(deuda),
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF23438C),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: progreso,
+                              minHeight: 6,
+                              backgroundColor: const Color(0xFFE2E8F0),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                cuota['atrasada'] == true
+                                    ? const Color(0xFFEF4444)
+                                    : const Color(0xFF3B82F6),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Capital: ${formatoMonto(capital)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                              Text(
+                                'Próx. cuota: ${_fechaCorta(cuota['vencimiento'])}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 16),
+              if (cuota != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _botonResumen(
+                        'Abonar',
+                        const Color(0xFF3B82F6),
+                        Colors.white,
+                        () => Navigator.pop(ctx, 'cobrar'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _botonResumen(
+                        'Aplazar',
+                        const Color(0xFFFEF3C7),
+                        const Color(0xFF92400E),
+                        () => Navigator.pop(ctx, 'aplazar'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _botonResumen(
+                        'Cerrar',
+                        const Color(0xFFF1F5F9),
+                        const Color(0xFF334155),
+                        () => Navigator.pop(ctx),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: _botonResumen(
+                    'Cerrar',
+                    const Color(0xFFF1F5F9),
+                    const Color(0xFF334155),
+                    () => Navigator.pop(ctx),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    if (accion == 'cobrar') {
+      await _cobrar(cliente);
+    } else if (accion == 'aplazar') {
+      await _aplazar(cliente);
+    }
+  }
+
+  Widget _botonResumen(
+    String texto,
+    Color fondo,
+    Color textoColor,
+    VoidCallback onTap,
+  ) {
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: fondo,
+        foregroundColor: textoColor,
+        elevation: 0,
+        minimumSize: const Size(0, 46),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+      onPressed: onTap,
+      child: Text(
+        texto,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+    );
+  }
+
+  String _cap(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  String _fechaCorta(dynamic valor) {
+    final s = '${valor ?? ''}';
+    if (s.length >= 10) {
+      return '${s.substring(8, 10)}/${s.substring(5, 7)}/${s.substring(0, 4)}';
+    }
+    return s;
+  }
+
   Widget _filtros() {
-    final rutas = _rutas
-        .where((r) => r['abierta'] == true || r['clave'] == _ruta)
-        .toList();
+    final rutas = _rutas.where((r) => r['abierta'] == true).toList();
 
     return Row(
       children: [
@@ -498,52 +938,71 @@ class _SelectorTipo extends StatelessWidget {
   }
 }
 
-class _TarjetaCliente extends StatelessWidget {
+class _FilaCliente extends StatelessWidget {
   final dynamic cliente;
-  final bool arrastrable;
-  final VoidCallback onCobrar;
-  final VoidCallback onAplazar;
-  final VoidCallback? onSubir;
-  final VoidCallback? onBajar;
-  final VoidCallback onArrastrarInicio;
-  final VoidCallback onArrastrarFin;
+  final int indice;
+  final VoidCallback onTap;
 
-  const _TarjetaCliente({
+  const _FilaCliente({
     required this.cliente,
-    required this.arrastrable,
-    required this.onCobrar,
-    required this.onAplazar,
-    required this.onArrastrarInicio,
-    required this.onArrastrarFin,
-    this.onSubir,
-    this.onBajar,
+    required this.indice,
+    required this.onTap,
   });
+
+  String _capitalizar(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
   @override
   Widget build(BuildContext context) {
-    final deuda = (cliente['deuda_total'] ?? 0).toDouble();
+    final deuda = (cliente['deuda_total'] as num?)?.toDouble() ?? 0;
     final cuota = cliente['proxima_cuota'];
-    final direccion = [
-      if ((cliente['direccion'] ?? '').toString().isNotEmpty)
-        cliente['direccion'],
-      if ((cliente['barrio'] ?? '').toString().isNotEmpty) cliente['barrio'],
-    ].join(', ');
+    final valorCuota = (cliente['valor_cuota'] as num?)?.toDouble() ?? 0;
+    final barrio = '${cliente['barrio'] ?? ''}'.trim();
+    final frecuencia = '${cliente['frecuencia'] ?? 'semanal'}';
+    final dia = '${cliente['dia_cobro'] ?? ''}';
+    final atrasada = cuota != null && cuota['atrasada'] == true;
+    final pagadoHoy = cliente['pagado_hoy'] == true;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borde),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final horario = frecuencia.toLowerCase() == 'semanal'
+        ? '${_capitalizar(dia)} · Semanal'
+        : 'Cobro ${_capitalizar(frecuencia)}';
+    final extras = [
+      if (barrio.isNotEmpty) barrio,
+      horario,
+      if (cuota == null) 'Cartulina terminada',
+      if (atrasada) 'Vencida',
+      if (pagadoHoy) 'Pagado hoy',
+    ].join(' · ');
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
             children: [
-              InitialsAvatar(name: cliente['nombres'] ?? '', radius: 20),
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: indice == 0
+                      ? const Color(0xFF3B82F6)
+                      : const Color(0xFFF1F5F9),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${indice + 1}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: indice == 0
+                        ? Colors.white
+                        : const Color(0xFF334155),
+                  ),
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -551,21 +1010,18 @@ class _TarjetaCliente extends StatelessWidget {
                   children: [
                     Text(
                       '${cliente['nombres']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 15,
+                        color: Color(0xFF0F172A),
                       ),
                     ),
-                    if (direccion.isNotEmpty)
-                      Text(
-                        direccion,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
                     Text(
-                      'Céd. ${cliente['cedula'] ?? ''} · Tel. ${cliente['telefono'] ?? ''}',
+                      extras,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
                         color: Color(0xFF64748B),
@@ -574,6 +1030,7 @@ class _TarjetaCliente extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -581,12 +1038,16 @@ class _TarjetaCliente extends StatelessWidget {
                     formatoMonto(deuda),
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: deuda > 0 ? AppColors.rojo : const Color(0xFF2E7D32),
+                      fontSize: 14,
+                      color: deuda > 0
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF2E7D32),
                     ),
                   ),
                   Text(
-                    'Saldo',
+                    cuota != null
+                        ? 'Cuota ${formatoMonto(valorCuota)}'
+                        : 'Sin saldo',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Color(0xFF64748B),
@@ -594,82 +1055,15 @@ class _TarjetaCliente extends StatelessWidget {
                   ),
                 ],
               ),
-            ],
-          ),
-          if (cuota != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(Icons.schedule, size: 14, color: Color(0xFF64748B)),
-                const SizedBox(width: 4),
-                Text(
-                  'Cuota #${cuota['numero']} · Vence ${formatoFecha(cuota['vencimiento'])}',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.verde,
-                    minimumSize: const Size(0, 44),
-                  ),
-                  onPressed: onCobrar,
-                  icon: const Icon(Icons.payments_outlined, size: 18),
-                  label: const Text('Cobrar'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    side: const BorderSide(color: Color(0xFFEF6C00)),
-                    foregroundColor: const Color(0xFFEF6C00),
-                  ),
-                  onPressed: onAplazar,
-                  icon: const Icon(Icons.event_repeat_outlined, size: 18),
-                  label: const Text('Aplazar'),
-                ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.drag_indicator,
+                size: 20,
+                color: Color(0xFFCBD5E1),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (arrastrable)
-                TextButton.icon(
-                  onPressed: onSubir,
-                  icon: const Icon(Icons.keyboard_arrow_up, size: 18),
-                  label: const Text('Subir', style: TextStyle(fontSize: 12)),
-                ),
-              if (arrastrable)
-                TextButton.icon(
-                  onPressed: onBajar,
-                  icon: const Icon(Icons.keyboard_arrow_down, size: 18),
-                  label: const Text('Bajar', style: TextStyle(fontSize: 12)),
-                ),
-              if (onSubir != null || onBajar != null)
-                const Flexible(
-                  child: Text(
-                    'Arrastra para reordenar la ruta',
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -8,7 +8,7 @@ from sqlalchemy.sql import func
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
 from app.core.prestamos import deuda_pendiente, recalcular_deuda_prestamo
-from app.core.rutas import asegurar_rutas, rutas_abiertas_del_usuario
+from app.core.rutas import rutas_abiertas_del_usuario
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -340,8 +340,6 @@ def clientes_por_ruta(
             r.clave
             for r in rutas_abiertas_del_usuario(db, usuario.id)
         ]
-        if usuario.rol == RolUsuario.ADMINISTRADOR and not claves:
-            claves = [r.clave for r in asegurar_rutas(db)]
 
     if not claves:
         return []
@@ -370,6 +368,15 @@ def clientes_por_ruta(
                 pendientes.append(p)
         activos = pendientes[0] if pendientes else None
 
+        capital = 0.0
+        cuotas_totales = 0
+        cuotas_pagadas = 0
+        if activos is not None:
+            todas = db.query(Cuota).filter(Cuota.prestamo_id == activos.id).all()
+            cuotas_totales = len(todas)
+            cuotas_pagadas = sum(1 for cu in todas if cu.pagada)
+            capital = activos.monto_prestado or 0.0
+
         cuotas = []
         for p in pendientes:
             for cuota in db.query(Cuota).filter(Cuota.prestamo_id == p.id).all():
@@ -390,6 +397,17 @@ def clientes_por_ruta(
         proxima = cuotas[0] if cuotas else None
         total_pendiente = round(sum(q["pendiente"] or 0 for q in cuotas), 2)
 
+        pagado_hoy = (
+            db.query(PagoCuota)
+            .join(Prestamo, Prestamo.id == PagoCuota.prestamo_id)
+            .filter(
+                Prestamo.cliente_id == c.id,
+                func.date(PagoCuota.fecha_pago) == date.today(),
+            )
+            .count()
+            > 0
+        )
+
         resultado.append(
             {
                 "id": c.id,
@@ -409,6 +427,10 @@ def clientes_por_ruta(
                 "prestamo_id": activos.id if activos else None,
                 "valor_cuota": round(total_pendiente / len(cuotas), 2) if cuotas else 0,
                 "frecuencia_prestamo": (activos.frecuencia if activos else None),
+                "pagado_hoy": pagado_hoy,
+                "capital": round(capital, 2),
+                "cuotas_totales": cuotas_totales,
+                "cuotas_pagadas": cuotas_pagadas,
             }
         )
 
