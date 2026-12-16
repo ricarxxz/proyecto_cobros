@@ -9,6 +9,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.access import ids_equipo
 from app.models import (
     AperturaRuta,
     Cliente,
@@ -18,7 +19,9 @@ from app.models import (
     PagoCuota,
     Prestamo,
     RutaCobro,
+    Usuario,
 )
+from app.utils.tiempo import hoy_colombia, rango_utc_del_dia
 
 DIAS_SEMANA = [
     "lunes",
@@ -86,7 +89,7 @@ def asegurar_rutas(db: Session) -> list[RutaCobro]:
 
 def apertura_del_dia(db: Session, clave: str, fecha: date | None = None) -> AperturaRuta | None:
     """Apertura (abierta) de una ruta en una fecha."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     return (
         db.query(AperturaRuta)
         .filter(
@@ -99,9 +102,25 @@ def apertura_del_dia(db: Session, clave: str, fecha: date | None = None) -> Aper
     )
 
 
+def tiene_ruta_abierta_hoy(db: Session, usuario: Usuario, fecha: date | None = None) -> bool:
+    """Indica si el usuario (o su equipo si es administrador) tiene al menos una ruta abierta hoy."""
+    dia = fecha or hoy_colombia()
+    equipo = ids_equipo(db, usuario)
+    return (
+        db.query(AperturaRuta)
+        .filter(
+            AperturaRuta.fecha == dia,
+            AperturaRuta.cerrada == False,
+            AperturaRuta.trabajador_id.in_(equipo),
+        )
+        .first()
+        is not None
+    )
+
+
 def rutas_abiertas_del_usuario(db: Session, usuario_id: int, fecha: date | None = None):
     """Rutas que el usuario tiene abiertas hoy (para poder cobrar)."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     claves = [
         a.ruta
         for a in db.query(AperturaRuta)
@@ -124,7 +143,8 @@ def rutas_abiertas_del_usuario(db: Session, usuario_id: int, fecha: date | None 
 
 def totales_ruta(db: Session, clave: str, fecha: date | None = None) -> dict:
     """Cuadre del día para una ruta: base, cobrado, prestado, gastos y base final."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
+    inicio_utc, fin_utc = rango_utc_del_dia(dia)
 
     apertura = (
         db.query(AperturaRuta)
@@ -139,12 +159,13 @@ def totales_ruta(db: Session, clave: str, fecha: date | None = None) -> dict:
         .join(Cliente, Cliente.id == Prestamo.cliente_id)
         .filter(
             Prestamo.ruta == clave,
-            Prestamo.fecha_prestamo >= datetime.combine(dia, datetime.min.time()),
-            Prestamo.fecha_prestamo <= datetime.combine(dia, datetime.max.time()),
+            Prestamo.fecha_prestamo >= inicio_utc,
+            Prestamo.fecha_prestamo <= fin_utc,
         )
         .all()
     )
     prestado = round(sum(p.monto_prestado or 0.0 for p in prestamos), 2)
+    cartulinas_prestamos = sum(p.valor_cartulina or 0.0 for p in prestamos)
 
     pagos = (
         db.query(PagoCuota)
@@ -152,13 +173,14 @@ def totales_ruta(db: Session, clave: str, fecha: date | None = None) -> dict:
         .join(Cliente, Cliente.id == Prestamo.cliente_id)
         .filter(
             Prestamo.ruta == clave,
-            PagoCuota.fecha_pago >= datetime.combine(dia, datetime.min.time()),
-            PagoCuota.fecha_pago <= datetime.combine(dia, datetime.max.time()),
+            PagoCuota.fecha_pago >= inicio_utc,
+            PagoCuota.fecha_pago <= fin_utc,
         )
         .all()
     )
     cuotas = round(sum(p.cantidad_pagada or 0.0 for p in pagos), 2)
-    cartulinas = round(sum(p.cartulina or 0.0 for p in pagos), 2)
+    cartulinas_pagos = sum(p.cartulina or 0.0 for p in pagos)
+    cartulinas = round(cartulinas_pagos + cartulinas_prestamos, 2)
     cobrado = round(cuotas + cartulinas, 2)
 
     gastos = (
@@ -167,6 +189,7 @@ def totales_ruta(db: Session, clave: str, fecha: date | None = None) -> dict:
             GastoDia.ruta == clave,
             GastoDia.fecha == dia,
         )
+        .order_by(GastoDia.fecha_registro.desc())
         .all()
     )
     total_gastos = round(sum(g.valor or 0.0 for g in gastos), 2)
@@ -184,6 +207,18 @@ def totales_ruta(db: Session, clave: str, fecha: date | None = None) -> dict:
         "total_ingresos": cobrado,
         "prestamos_total": prestado,
         "gastos_total": total_gastos,
+        "gastos": [
+            {
+                "id": g.id,
+                "concepto": g.concepto,
+                "valor": g.valor,
+                "categoria": g.categoria,
+                "fecha_registro": g.fecha_registro.isoformat()
+                if g.fecha_registro
+                else None,
+            }
+            for g in gastos
+        ],
         "base_final": base_final,
         "saldo_neto": round(cobrado - total_gastos, 2),
     }
@@ -197,7 +232,7 @@ def cerrar_ruta(
     fecha: date | None = None,
 ) -> dict:
     """Cierra el cobro del día de una ruta y guarda el cierre."""
-    dia = fecha or date.today()
+    dia = fecha or hoy_colombia()
     totales = totales_ruta(db, clave, dia)
 
     cierre = CierreDia(

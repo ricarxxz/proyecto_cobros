@@ -24,6 +24,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
   List<dynamic> _rutas = [];
   List<dynamic> _cierres = [];
   bool _cargando = true;
+  int? _cierreExpandidoId;
 
   @override
   void initState() {
@@ -34,7 +35,9 @@ class _ResumenScreenState extends State<ResumenScreen> {
   Future<void> _cargar() async {
     setState(() => _cargando = true);
     try {
-      final respRutas = await apiGet(Uri.parse('$apiBaseUrl/api/rutas'));
+      final respRutas = await apiGet(
+        Uri.parse('$apiBaseUrl/api/rutas?fecha=${fechaIsoColombia()}'),
+      );
       final respCierres = await apiGet(
         Uri.parse('$apiBaseUrl/api/cierre-dia/historial'),
       );
@@ -81,6 +84,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
               TextField(
                 controller: valorCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: const [MilesInputFormatter()],
                 decoration: remixInput(
                   label: 'Valor',
                   hint: 'Ej. 20.000',
@@ -150,10 +154,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
     );
 
     if (guardar != true || !mounted) return;
-    final valor = double.tryParse(
-          valorCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
-        ) ??
-        0;
+    final valor = parseMilesTexto(valorCtrl.text);
     if (valor <= 0) return;
 
     try {
@@ -165,6 +166,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
           'valor': valor,
           'categoria': categoria,
           'ruta': ruta,
+          'fecha': fechaIsoColombia(),
         }),
       );
       if (!mounted) return;
@@ -172,6 +174,31 @@ class _ResumenScreenState extends State<ResumenScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Gasto registrado'),
+            backgroundColor: AppColors.verde,
+          ),
+        );
+        _cargar();
+        widget.onActualizado?.call();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error de conexión: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _eliminarGasto(int gastoId) async {
+    try {
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/gastos/$gastoId/eliminar'),
+      );
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gasto eliminado'),
             backgroundColor: AppColors.verde,
           ),
         );
@@ -203,19 +230,19 @@ class _ResumenScreenState extends State<ResumenScreen> {
           radius: 16,
           child: Row(
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Fecha de hoy',
-                    style: TextStyle(
-                      fontSize: 17,
+                    'Fecha: ${fechaLargaColombia()}',
+                    style: const TextStyle(
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AppColors.texto,
                     ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
+                  const SizedBox(height: 2),
+                  const Text(
                     'Resumen del día por ruta',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
@@ -255,42 +282,126 @@ class _ResumenScreenState extends State<ResumenScreen> {
             style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
           )
         else
-          ..._cierres.map(
-            (c) => RemixCard(
+          ..._cierres.map((c) {
+            final cid = c['id'] as int?;
+            final expandido = cid != null && _cierreExpandidoId == cid;
+            final nota = '${c['nota'] ?? ''}'.trim();
+            final baseTotal = (c['base_total'] as num?)?.toDouble() ?? 0;
+            final cuotasTotal = (c['total_cuotas_pagadas'] as num?)?.toDouble() ?? 0;
+            final cartulinasTotal = (c['total_cartulinas'] as num?)?.toDouble() ?? 0;
+            final prestamosTotal = (c['prestamos_total'] as num?)?.toDouble() ?? 0;
+            final gastosTotal = (c['total_gastos'] as num?)?.toDouble() ?? 0;
+            final saldoNeto = (c['saldo_neto'] as num?)?.toDouble() ?? 0;
+            final baseFinal = (c['base_final'] as num?)?.toDouble() ??
+                (baseTotal + cuotasTotal + cartulinasTotal - prestamosTotal - gastosTotal);
+            return RemixCard(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(14),
               radius: 14,
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  InkWell(
+                    onTap: () => setState(() {
+                      _cierreExpandidoId = expandido ? null : cid;
+                    }),
+                    child: Row(
                       children: [
-                        Text(
-                          '${c['ruta'] ?? 'General'} · ${fechaColombia(c['fecha_cierre'])}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        const Icon(
+                          Icons.check_circle_outline,
+                          size: 18,
+                          color: Color(0xFF059669),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${c['ruta'] ?? 'General'} · ${fechaColombia(c['fecha_cierre'])}',
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              Text(
+                                'Base ${formatoMonto(baseTotal)} → ${formatoMonto(baseFinal)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         Text(
-                          'Base ${formatoMonto(c['base_total'])} → ${formatoMonto(c['base_final'])}',
+                          formatoMonto(saldoNeto),
                           style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF2E7D32),
                           ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          expandido ? Icons.expand_less : Icons.expand_more,
+                          size: 18,
+                          color: const Color(0xFF94A3B8),
                         ),
                       ],
                     ),
                   ),
-                  Text(
-                    formatoMonto(c['saldo_neto']),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF2E7D32),
+                  if (expandido) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: RemixColors.borde),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _fila('Base inicial (manual)', formatoMonto(baseTotal)),
+                          _fila(
+                            'Prestado en el día',
+                            formatoMonto(prestamosTotal),
+                            color: const Color(0xFF8E24AA),
+                          ),
+                          _fila('Cuotas cobradas', formatoMonto(cuotasTotal)),
+                          _fila('Cartulinas', formatoMonto(cartulinasTotal)),
+                          _fila(
+                            'Total gastos',
+                            '-${formatoMonto(gastosTotal)}',
+                            color: AppColors.rojo,
+                          ),
+                          const Divider(height: 14),
+                          _fila(
+                            'Saldo neto del cobro',
+                            formatoMonto(saldoNeto),
+                            negrita: true,
+                          ),
+                          _fila(
+                            'Total de base',
+                            formatoMonto(baseFinal),
+                            color: const Color(0xFF1E3A8A),
+                            negrita: true,
+                          ),
+                          if (nota.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Observación: $nota',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
-            ),
-          ),
+            );
+          }),
       ],
     );
   }
@@ -338,9 +449,18 @@ class _ResumenScreenState extends State<ResumenScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Gastos (${ruta['nombre']})',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Gastos (${ruta['nombre']})',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      '${((t['gastos'] as List?) ?? const []).length} ${((t['gastos'] as List?) ?? const []).length == 1 ? 'gasto registrado' : 'gastos registrados'}',
+                      style: const TextStyle(fontSize: 11.5, color: RemixColors.textoSuave),
+                    ),
+                  ],
                 ),
               ),
               ElevatedButton.icon(
@@ -364,6 +484,77 @@ class _ResumenScreenState extends State<ResumenScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (((t['gastos'] as List?) ?? const []).isEmpty)
+            const Text(
+              'Sin gastos registrados.',
+              style: TextStyle(fontSize: 12, color: RemixColors.textoSuave),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: RemixColors.borde),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < ((t['gastos'] as List?) ?? const []).length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: RemixColors.bordeSuave),
+                    Builder(builder: (_) {
+                      final g = (t['gastos'] as List)[i] as Map<String, dynamic>;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${g['concepto'] ?? ''}',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: RemixColors.texto,
+                                    ),
+                                  ),
+                                  if (g['fecha_registro'] != null)
+                                    Text(
+                                      horaColombia(g['fecha_registro']),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: RemixColors.textoSuave,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '-${formatoMonto(g['valor'])}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.rojo,
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: RemixColors.textoTenue,
+                              ),
+                              onPressed: () => _eliminarGasto(g['id'] as int),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
           _fila(
             'Total de gastos',
             '-${formatoMonto(t['gastos_total'])}',
@@ -382,7 +573,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
               children: [
                 const Expanded(
                   child: Text(
-                    'Total de base',
+                    'Saldo Neto:',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF0F172A),
@@ -390,7 +581,7 @@ class _ResumenScreenState extends State<ResumenScreen> {
                   ),
                 ),
                 Text(
-                  formatoMonto(t['base_final']),
+                  formatoMonto(t['saldo_neto']),
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF0F172A),

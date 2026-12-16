@@ -38,13 +38,10 @@ class AppShell extends StatefulWidget {
   final VoidCallback? onAbrirCliente;
   final VoidCallback? onAdministrarClientes;
   final VoidCallback? onAbrirClienteAnterior;
-  final VoidCallback? onNuevoPrestamo;
-  final VoidCallback? onRegistrarTrabajador;
-  final VoidCallback? onAdministrarTrabajadores;
   final VoidCallback? onPerfil;
   final VoidCallback? onCerrarSesion;
 
-  const AppShell({
+  AppShell({
     super.key,
     required this.userName,
     required this.userRole,
@@ -62,9 +59,6 @@ class AppShell extends StatefulWidget {
     this.onAbrirCliente,
     this.onAdministrarClientes,
     this.onAbrirClienteAnterior,
-    this.onNuevoPrestamo,
-    this.onRegistrarTrabajador,
-    this.onAdministrarTrabajadores,
     this.onPerfil,
     this.onCerrarSesion,
   });
@@ -81,7 +75,9 @@ class _AppShellState extends State<AppShell> {
       case AppSection.resumen:
         return 'Resumen del Día';
       case AppSection.clientes:
-        return 'Mis Cobros';
+        return widget.userName.trim().isEmpty
+            ? 'Mis Cobros'
+            : 'Bienvenido, ${widget.userName.trim()}';
       case AppSection.administrarClientes:
         return 'Administrar Clientes';
       case AppSection.vencidas:
@@ -209,40 +205,22 @@ class _AppShellState extends State<AppShell> {
     final items = widget.esAdmin
         ? <Widget>[
             _ItemMenu(
-              icono: Icons.person_pin_circle_outlined,
-              color: AppColors.morado,
+              icono: Icons.manage_accounts_outlined,
+              color: const Color(0xFF9333EA),
               texto: 'Trabajadores',
               activo: widget.section == AppSection.trabajadores,
               onTap: () => _ir(AppSection.trabajadores),
             ),
             _ItemMenu(
-              icono: Icons.person_add_alt,
-              color: AppColors.morado,
-              texto: 'Registrar Trabajador',
-              onTap: () {
-                setState(() => _drawerAbierto = false);
-                widget.onRegistrarTrabajador?.call();
-              },
-            ),
-            _ItemMenu(
-              icono: Icons.manage_accounts_outlined,
-              color: AppColors.azulMedio,
-              texto: 'Administrar Trabajadores',
-              onTap: () {
-                setState(() => _drawerAbierto = false);
-                widget.onAdministrarTrabajadores?.call();
-              },
-            ),
-            _ItemMenu(
               icono: Icons.calendar_month_outlined,
-              color: AppColors.ambar,
+              color: const Color(0xFFD97706),
               texto: 'Rutas: Abrir y Cerrar',
               activo: widget.section == AppSection.rutas,
               onTap: () => _ir(AppSection.rutas),
             ),
             _ItemMenu(
               icono: Icons.person_add_alt,
-              color: const Color(0xFF2E7D32),
+              color: const Color(0xFF059669),
               texto: 'Registrar Cliente',
               onTap: () {
                 setState(() => _drawerAbierto = false);
@@ -251,14 +229,14 @@ class _AppShellState extends State<AppShell> {
             ),
             _ItemMenu(
               icono: Icons.groups_outlined,
-              color: AppColors.header,
+              color: const Color(0xFF2563EB),
               texto: 'Administrar Clientes',
               activo: widget.section == AppSection.administrarClientes,
               onTap: () => _ir(AppSection.administrarClientes),
             ),
             _ItemMenu(
               icono: Icons.menu_book_outlined,
-              color: const Color(0xFF8D6E63),
+              color: const Color(0xFF92400E),
               texto: 'Cliente Anterior',
               onTap: () {
                 setState(() => _drawerAbierto = false);
@@ -267,7 +245,7 @@ class _AppShellState extends State<AppShell> {
             ),
             _ItemMenu(
               icono: Icons.bar_chart_rounded,
-              color: const Color(0xFF2E7D32),
+              color: const Color(0xFF047857),
               texto: 'Resumen del Día',
               activo: widget.section == AppSection.resumen,
               onTap: () => _ir(AppSection.resumen),
@@ -298,69 +276,121 @@ class _AppShellState extends State<AppShell> {
             Container(
               width: double.infinity,
               color: AppColors.drawerHeader,
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               child: InkWell(
-                onTap: widget.onPerfil,
+                onTap: () {
+                  setState(() => _drawerAbierto = false);
+                  widget.onPerfil?.call();
+                },
                 borderRadius: BorderRadius.circular(16),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.drawerHeader,
-                      child: widget.userAvatarUrl != null &&
-                              widget.userAvatarUrl!.isNotEmpty
-                          ? ClipOval(
-                              child: Image.network(
-                                widget.userAvatarUrl!,
-                                width: 56,
-                                height: 56,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => const Icon(
-                                  Icons.person,
-                                  size: 32,
-                                  color: AppColors.drawerHeader,
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 28,
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.drawerHeader,
+                          child: widget.userAvatarUrl != null &&
+                                  widget.userAvatarUrl!.isNotEmpty
+                              ? ClipOval(
+                                  child: Image.network(
+                                    widget.userAvatarUrl!,
+                                    width: 56,
+                                    height: 56,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.person,
+                                      size: 32,
+                                      color: AppColors.drawerHeader,
+                                    ),
+                                  ),
+                                )
+                              : const Icon(Icons.person, size: 32),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.userName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            )
-                          : const Icon(Icons.person, size: 32),
+                              if (widget.userEmail != null &&
+                                  widget.userEmail!.isNotEmpty)
+                                Text(
+                                  widget.userEmail!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              Text(
+                                'Rol: ${widget.esAdmin ? 'Administrador' : 'Cobrador'}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              if (!widget.esAdmin)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    widget.rutasAsignadas.isNotEmpty
+                                        ? 'Rutas: ${widget.rutasAsignadas.join(', ')}'
+                                        : 'Sin rutas abiertas',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.only(top: 10),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: Color(0x26FFFFFF)),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Usuario: ${widget.userName}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            'Editar perfil',
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              decoration: TextDecoration.underline,
+                              decorationColor: Colors.white,
                             ),
                           ),
-                          if (widget.userEmail != null)
-                            Text(
-                              widget.userEmail!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          Text(
-                            'Rol: ${widget.userRole}',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: Colors.white70,
                           ),
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.white70),
                   ],
                 ),
               ),

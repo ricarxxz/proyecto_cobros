@@ -69,6 +69,27 @@ String diaSemanaColombia([DateTime? fecha]) {
   return _diasSemana[valor.weekday - 1];
 }
 
+/// Clave de ruta del día en Colombia (sin tildes: lunes..domingo).
+String diaClaveColombia([DateTime? fecha]) {
+  const claves = [
+    'lunes',
+    'martes',
+    'miercoles',
+    'jueves',
+    'viernes',
+    'sabado',
+    'domingo',
+  ];
+  final valor = fecha ?? ahoraColombia();
+  return claves[valor.weekday - 1];
+}
+
+/// Fecha actual en Colombia en formato ISO yyyy-mm-dd.
+String fechaIsoColombia([DateTime? fecha]) {
+  final valor = fecha ?? ahoraColombia();
+  return '${valor.year}-${_dos(valor.month)}-${_dos(valor.day)}';
+}
+
 /// Fecha larga con día: "martes, 15/12/2026".
 String fechaLargaColombia([DateTime? fecha]) {
   final valor = fecha ?? ahoraColombia();

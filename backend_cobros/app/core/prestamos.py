@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Cuota, FrecuenciaCuota, InteresMora, PagoCuota, Prestamo
 from app.utils.helpers import fechas_plan_pagos, normalizar_dia_semana
+from app.utils.tiempo import hoy_colombia
 
 ESTADO_VIGENTE = "vigente"
 ESTADO_SUSTITUIDA = "sustituida"
@@ -133,7 +134,7 @@ def plan_interes(
         raise ValueError("Debe haber al menos una cuota.")
 
     dia = normalizar_dia_semana(dia_semana)
-    inicio = fecha_inicio or date.today()
+    inicio = fecha_inicio or hoy_colombia()
 
     pendientes = [
         c for c in cuotas_del_prestamo(db, prestamo)

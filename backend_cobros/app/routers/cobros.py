@@ -12,7 +12,7 @@ from app.core.prestamos import (
     plan_interes,
     recalcular_deuda_prestamo,
 )
-from app.core.rutas import rutas_abiertas_del_usuario
+from app.core.rutas import rutas_abiertas_del_usuario, tiene_ruta_abierta_hoy
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -22,6 +22,7 @@ from app.utils.helpers import (
     calcular_fecha_vencimiento,
     normalizar_dia_semana,
 )
+from app.utils.tiempo import hoy_colombia
 
 router = APIRouter()
 @router.post("/api/cobros/registrar-pago")
@@ -52,9 +53,11 @@ def registrar_pago(
     # Verificar que el cliente pertenece a la cuenta del usuario
     verificar_acceso_cliente(db, cliente, current_user)
 
-    # Un cobrador solo cobra si tiene una ruta abierta hoy.
+    hoy = hoy_colombia()
+    # Un cobrador solo cobra si tiene una ruta abierta hoy; un admin también
+    # debe tener al menos una ruta abierta hoy para registrar cobros/cartulinas.
     if current_user.rol == RolUsuario.TRABAJADOR:
-        if not rutas_abiertas_del_usuario(db, usuario_id):
+        if not rutas_abiertas_del_usuario(db, usuario_id, hoy):
             raise HTTPException(
                 status_code=403,
                 detail=(
@@ -62,6 +65,11 @@ def registrar_pago(
                     "Pide al administrador que abra tu ruta antes de cobrar."
                 ),
             )
+    elif not tiene_ruta_abierta_hoy(db, current_user, hoy):
+        raise HTTPException(
+            status_code=400,
+            detail="Debes abrir una ruta de cobro hoy antes de registrar cobros o cartulinas.",
+        )
 
     tipo = (pago.tipo or "cuota").strip().lower()
     if tipo not in ("cuota", "abono", "liquidacion"):
@@ -162,11 +170,11 @@ def registrar_pago(
     # Registrar ingreso del día
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == usuario_id,
-        IngresoDia.fecha == date.today()
+        IngresoDia.fecha == hoy
     ).first()
 
     if not ingreso:
-        ingreso = IngresoDia(usuario_id=usuario_id)
+        ingreso = IngresoDia(usuario_id=usuario_id, fecha=hoy)
         db.add(ingreso)
 
     ingreso.ingreso_cartulinas = ingreso.ingreso_cartulinas or 0.0
@@ -209,10 +217,10 @@ def gestionar_cuota_cobros(cuota_id: int, accion: str, nuevo_porcentaje: float =
     # Verificar que el cliente pertenece a la cuenta del usuario
     verificar_acceso_cliente(db, cliente, current_user)
 
-    dias_extra = {"semanal": 7, "quincenal": 15, "mensual": 30}.get(prestamo.frecuencia or "semanal", 7)
+    dias_extra = {"diario": 1, "semanal": 7, "quincenal": 15, "mensual": 30}.get(prestamo.frecuencia or "semanal", 7)
     
     if accion == "aplazar":
-        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
+        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else hoy_colombia() + timedelta(days=dias_extra)
         cuota.fecha_vencimiento = nueva_fecha
         cuota.atrasada = False
         db.commit()

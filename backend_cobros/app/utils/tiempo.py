@@ -17,3 +17,17 @@ def ahora_colombia() -> datetime:
 def hoy_colombia() -> date:
     """Fecha actual en Colombia."""
     return ahora_colombia().date()
+
+
+def rango_utc_del_dia(dia: date) -> tuple[datetime, datetime]:
+    """Inicio y fin de un día colombiano expresados como datetime naive UTC.
+
+    Los campos `fecha_prestamo`, `fecha_pago` y similares se guardan como UTC
+    naive (`datetime.utcnow()`). En Colombia (UTC-5), un día va desde las
+    05:00:00 UTC hasta las 04:59:59.999999 UTC del día siguiente.
+    """
+    inicio_cot = datetime.combine(dia, datetime.min.time(), tzinfo=ZONA_COLOMBIA)
+    fin_cot = datetime.combine(dia, datetime.max.time(), tzinfo=ZONA_COLOMBIA)
+    inicio_utc = inicio_cot.astimezone(timezone.utc).replace(tzinfo=None)
+    fin_utc = fin_cot.astimezone(timezone.utc).replace(tzinfo=None)
+    return inicio_utc, fin_utc

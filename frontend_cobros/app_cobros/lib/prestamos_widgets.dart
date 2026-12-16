@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'api_client.dart';
+import 'remix_ui.dart';
 import 'widgets.dart';
 
 /// Días de la semana en español, en el orden que usa la app.
@@ -79,12 +81,12 @@ Future<bool> mostrarDialogoInteresMora(
       builder: (ctx, setState) {
         Future<void> simular() async {
           final porcentaje = double.tryParse(porcentajeCtrl.text.trim());
-          final numCuotas = int.tryParse(cuotasCtrl.text.trim());
+          final numCuotas = parseMilesTexto(cuotasCtrl.text).toInt();
           if (porcentaje == null || porcentaje < 0) {
             _aviso(ctx, 'Ingresa un porcentaje válido.');
             return;
           }
-          if (numCuotas == null || numCuotas < 1) {
+          if (numCuotas < 1) {
             _aviso(ctx, 'Ingresa al menos una cuota.');
             return;
           }
@@ -142,6 +144,7 @@ Future<bool> mostrarDialogoInteresMora(
                       child: TextField(
                         controller: cuotasCtrl,
                         keyboardType: TextInputType.number,
+                        inputFormatters: const [MilesInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'Nº de cuotas',
                           prefixIcon: Icon(Icons.numbers),
@@ -230,7 +233,7 @@ Future<bool> mostrarDialogoInteresMora(
   if (aplicar != true) return false;
 
   final porcentaje = double.tryParse(porcentajeCtrl.text.trim()) ?? 0;
-  final numCuotas = int.tryParse(cuotasCtrl.text.trim()) ?? 1;
+  final numCuotas = math.max(1, parseMilesTexto(cuotasCtrl.text).toInt());
 
   try {
     final resp = await apiPost(

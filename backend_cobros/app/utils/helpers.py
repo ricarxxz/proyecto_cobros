@@ -53,7 +53,9 @@ def fechas_plan_pagos(
     `fecha_inicio`; las siguientes se separan según la frecuencia.
     """
     primera = proxima_fecha_en_dia(fecha_inicio, dia)
-    if frecuencia == FrecuenciaCuota.QUINCENAL:
+    if frecuencia == FrecuenciaCuota.DIARIO:
+        salto = timedelta(days=1)
+    elif frecuencia == FrecuenciaCuota.QUINCENAL:
         salto = timedelta(days=15)
     elif frecuencia == FrecuenciaCuota.MENSUAL:
         salto = timedelta(days=30)
@@ -88,6 +90,8 @@ def ruta_por_frecuencia(frecuencia: str, dia_cobro: str) -> str:
 def calcular_fecha_vencimiento(
     fecha_inicio: date, numero_cuota: int, frecuencia: FrecuenciaCuota
 ) -> date:
+    if frecuencia == FrecuenciaCuota.DIARIO:
+        return fecha_inicio + timedelta(days=numero_cuota)
     if frecuencia == FrecuenciaCuota.SEMANAL:
         return fecha_inicio + timedelta(weeks=numero_cuota)
     if frecuencia == FrecuenciaCuota.QUINCENAL:

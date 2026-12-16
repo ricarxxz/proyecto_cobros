@@ -18,6 +18,7 @@ class UsuarioRegistro(BaseModel):
     email: str
     password: str
     rol: RolUsuario = RolUsuario.TRABAJADOR
+    telefono: Optional[str] = None
     mensaje: Optional[str] = ""
 
     @field_validator("password")
@@ -63,6 +64,7 @@ class ClientePrestamoRegistro(BaseModel):
     numero_cuotas: int
     frecuencia: FrecuenciaCuota
     cobrar_cartulina: Optional[bool] = True
+    valor_cartulina: Optional[float] = None
 
 
 class ClienteResponse(BaseModel):
@@ -80,6 +82,7 @@ class PrestamoRegistro(BaseModel):
     numero_cuotas: int
     frecuencia: FrecuenciaCuota
     cobrar_cartulina: Optional[bool] = True
+    valor_cartulina: Optional[float] = None
 
 
 class PagoCuotaRegistro(BaseModel):

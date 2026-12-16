@@ -109,7 +109,7 @@ def test_abrir_ruta_tolera_trabajador_vacio(admin_session):
 
 def test_abrir_ruta_de_otro_dia_se_rechaza(admin_session):
     """Solo se abre la ruta del día de hoy (martes → solo martes)."""
-    from datetime import date
+    from app.utils.tiempo import hoy_colombia
 
     dias = [
         "lunes",
@@ -120,7 +120,7 @@ def test_abrir_ruta_de_otro_dia_se_rechaza(admin_session):
         "sabado",
         "domingo",
     ]
-    hoy = dias[date.today().weekday()]
+    hoy = dias[hoy_colombia().weekday()]
     otro = next(d for d in dias if d != hoy)
 
     resp = client.post(
@@ -303,7 +303,38 @@ def admin_nuevo():
 
     email = f"admin.deuda.{datetime.utcnow().timestamp()}@test.com"
     admin_id = _crear_admin_directo(email, "Admin Deuda")
-    return _login(email)
+    session = _login(email)
+    return session
+
+
+def _abrir_ruta_para(session, clave="diarios", valor_base=0):
+    from app.core.database import SessionLocal
+    from app.models import AperturaRuta
+    from app.utils.tiempo import hoy_colombia
+
+    db = SessionLocal()
+    try:
+        existe = (
+            db.query(AperturaRuta)
+            .filter(
+                AperturaRuta.ruta == clave,
+                AperturaRuta.fecha == hoy_colombia(),
+                AperturaRuta.cerrada == False,
+            )
+            .first()
+        )
+        if existe:
+            existe.cerrada = True
+            db.commit()
+    finally:
+        db.close()
+
+    resp = client.post(
+        f"/api/rutas/{clave}/abrir",
+        headers=auth_headers(session),
+        params={"trabajador_id": "", "valor_base": valor_base},
+    )
+    assert resp.status_code == 200, resp.text
 
 
 def test_admin_no_accede_datos_de_otra_cuenta(admin_session):
@@ -680,6 +711,7 @@ def test_pagar_todas_las_cuotas_cierra_el_prestamo(admin_nuevo):
     finally:
         db.close()
 
+    _abrir_ruta_para(admin_nuevo)
     for cuota_id in ids:
         resp = client.post(
             "/api/cobros/registrar-pago",
@@ -745,6 +777,22 @@ def test_renovar_cierra_las_cuotas_del_prestamo_anterior(admin_nuevo):
         admin_nuevo["usuario_id"], "900003", numero_cuotas=2, valor_cuota=100.0
     )
 
+    # Sin ruta abierta no se puede renovar ni crear crédito.
+    sin_ruta = client.post(
+        "/api/prestamos/renovar",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "cliente_id": cliente_id,
+            "monto_prestado": 500.0,
+            "interes_porcentaje": 0.0,
+            "numero_cuotas": 2,
+            "frecuencia": "semanal",
+            "cobrar_cartulina": False,
+        },
+    )
+    assert sin_ruta.status_code == 400
+
+    _abrir_ruta_para(admin_nuevo)
     resp = client.post(
         "/api/prestamos/renovar",
         headers=auth_headers(admin_nuevo),
@@ -920,3 +968,119 @@ def test_reporte_incluye_detalle_por_prestamo(admin_nuevo):
     assert prestamo["cuotas"][0]["atrasada"] is True
     assert prestamo["cuotas"][0]["estado"] == "vigente"
     assert prestamo["intereses"] == []
+
+
+def test_credito_y_cartulina_requieren_ruta_abierta_y_suman_en_ruta(admin_nuevo):
+    """Crear crédito y registrar cartulina exigen ruta abierta y suman en el cuadre."""
+    from app.utils.tiempo import hoy_colombia
+
+    dias = [
+        "lunes",
+        "martes",
+        "miercoles",
+        "jueves",
+        "viernes",
+        "sabado",
+        "domingo",
+    ]
+    hoy_clave = dias[hoy_colombia().weekday()]
+
+    # Registrar cliente primero
+    rc = client.post(
+        "/api/clientes/registrar-rapido",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "nombres": "Cliente Ruta Hoy",
+            "cedula": "920001",
+            "telefono": "3001234567",
+            "frecuencia": "semanal",
+            "dia_cobro": hoy_clave,
+        },
+    )
+    assert rc.status_code == 200, rc.text
+    cid = rc.json()["cliente_id"]
+
+    # Sin ruta abierta, crear crédito falla con 400
+    fail_loan = client.post(
+        "/api/prestamos/crear",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "cliente_id": cid,
+            "monto_prestado": 100000.0,
+            "interes_porcentaje": 20.0,
+            "numero_cuotas": 10,
+            "frecuencia": "semanal",
+            "cobrar_cartulina": True,
+        },
+    )
+    assert fail_loan.status_code == 400
+
+    # Abrir la ruta de hoy
+    _abrir_ruta_para(admin_nuevo, clave=hoy_clave, valor_base=200000)
+
+    # Crear crédito ahora sí funciona y suma prestado + cartulina en la ruta de hoy
+    ok_loan = client.post(
+        "/api/prestamos/crear",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "cliente_id": cid,
+            "monto_prestado": 100000.0,
+            "interes_porcentaje": 20.0,
+            "numero_cuotas": 10,
+            "frecuencia": "semanal",
+            "cobrar_cartulina": True,
+        },
+    )
+    assert ok_loan.status_code == 200, ok_loan.text
+    assert ok_loan.json()["valor_cartulina"] == 5000.0
+
+    rutas = client.get("/api/rutas", headers=auth_headers(admin_nuevo)).json()
+    ruta_hoy = next(r for r in rutas if r["clave"] == hoy_clave)
+    assert ruta_hoy["puede_abrirse_hoy"] is True
+    assert ruta_hoy["abierta"] is True
+    assert ruta_hoy["totales"]["prestamos_total"] >= 100000.0
+    assert ruta_hoy["totales"]["cartulinas_total"] >= 5000.0
+
+
+def test_gastos_en_ruta_y_eliminacion(admin_nuevo):
+    """Los gastos registrados aparecen en totales_ruta y se pueden eliminar."""
+    from app.utils.tiempo import hoy_colombia
+
+    _abrir_ruta_para(admin_nuevo, clave="diarios", valor_base=100000)
+
+    reg = client.post(
+        "/api/gastos/registrar",
+        headers=auth_headers(admin_nuevo),
+        json={
+            "concepto": "Gasolina moto",
+            "valor": 15000,
+            "categoria": "Combustible",
+            "ruta": "diarios",
+            "fecha": hoy_colombia().isoformat(),
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    gasto_id = reg.json()["gasto_id"]
+
+    rutas = client.get(
+        "/api/rutas",
+        headers=auth_headers(admin_nuevo),
+        params={"fecha": hoy_colombia().isoformat()},
+    ).json()
+    diarios = next(r for r in rutas if r["clave"] == "diarios")
+    assert diarios["totales"]["gastos_total"] >= 15000
+    assert any(g["id"] == gasto_id for g in diarios["totales"]["gastos"])
+
+    dele = client.post(
+        f"/api/gastos/{gasto_id}/eliminar",
+        headers=auth_headers(admin_nuevo),
+    )
+    assert dele.status_code == 200, dele.text
+
+    rutas2 = client.get(
+        "/api/rutas",
+        headers=auth_headers(admin_nuevo),
+        params={"fecha": hoy_colombia().isoformat()},
+    ).json()
+    diarios2 = next(r for r in rutas2 if r["clave"] == "diarios")
+    assert all(g["id"] != gasto_id for g in diarios2["totales"]["gastos"])

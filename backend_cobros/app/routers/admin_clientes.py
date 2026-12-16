@@ -7,10 +7,12 @@ from sqlalchemy.sql import func
 
 from app.core.database import get_db
 from app.core.prestamos import deuda_pendiente
+from app.core.rutas import rutas_abiertas_del_usuario
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento, ruta_por_frecuencia
+from app.utils.tiempo import hoy_colombia
 
 router = APIRouter()
 @router.get("/api/admin/listar-clientes")
@@ -32,10 +34,36 @@ def listar_clientes_admin(
         query = query.filter(Cliente.dia_cobro == dia)
 
     clientes = query.order_by(Cliente.orden).all()
+    hoy = hoy_colombia()
     result = []
     for c in clientes:
         prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == c.id).all()
         deuda_total = round(sum(deuda_pendiente(db, p) for p in prestamos), 2)
+        prestamo_ids = [p.id for p in prestamos]
+        num_pagos = (
+            db.query(PagoCuota).filter(PagoCuota.prestamo_id.in_(prestamo_ids)).count()
+            if prestamo_ids
+            else 0
+        )
+        tiene_activo = any(deuda_pendiente(db, p) > 0 for p in prestamos)
+        en_mora = False
+        renovable = False
+        for p in prestamos:
+            pend = deuda_pendiente(db, p)
+            if pend > 0:
+                cuotas_p = db.query(Cuota).filter(
+                    Cuota.prestamo_id == p.id,
+                    Cuota.pagada == False,
+                ).all()
+                if any(
+                    cu.atrasada or (cu.fecha_vencimiento and cu.fecha_vencimiento < hoy)
+                    for cu in cuotas_p
+                ):
+                    en_mora = True
+                total_d = p.total_deuda or 0.0
+                if total_d > 0 and (total_d - pend) >= total_d * 0.8:
+                    renovable = True
+
         item = {
             "id": c.id,
             "nombres": c.nombres,
@@ -49,7 +77,12 @@ def listar_clientes_admin(
             "notas": c.notas,
             "frecuencia": c.frecuencia or "semanal",
             "ruta": c.ruta,
-            "deuda_total": deuda_total
+            "deuda_total": deuda_total,
+            "en_mora": en_mora,
+            "tiene_activo": tiene_activo,
+            "renovable": renovable,
+            "num_prestamos": len(prestamos),
+            "num_pagos": num_pagos,
         }
         if frecuencia:
             prestamos = db.query(Prestamo).filter(
@@ -78,17 +111,33 @@ def reordenar_clientes(datos: dict, current_user: Usuario = Depends(get_current_
 
 @router.get("/api/admin/alertas-cuotas-vencidas")
 def alertas_cuotas_vencidas(current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
-    admin_id = current_user.id
-    admin = db.query(Usuario).filter(Usuario.id == admin_id).first()
-    if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
-        raise HTTPException(status_code=403, detail="Solo administradores pueden ver alertas")
+    hoy = hoy_colombia()
+    if current_user.rol == RolUsuario.ADMINISTRADOR:
+        clientes_ids = [
+            c[0] for c in db.query(Cliente.id).filter(Cliente.usuario_id == current_user.id).all()
+        ]
+    elif current_user.rol == RolUsuario.TRABAJADOR:
+        admin_id = current_user.creado_por
+        rutas_hoy = [r.clave for r in rutas_abiertas_del_usuario(db, current_user.id, hoy)]
+        if not admin_id or not rutas_hoy:
+            return []
+        clientes_ids = [
+            c[0]
+            for c in db.query(Cliente.id)
+            .filter(Cliente.usuario_id == admin_id, Cliente.ruta.in_(rutas_hoy))
+            .all()
+        ]
+    else:
+        raise HTTPException(status_code=403, detail="No autorizado")
 
-    hoy = date.today()
-    # Solo cuotas de clientes de este admin
-    clientes_ids = [c[0] for c in db.query(Cliente.id).filter(Cliente.usuario_id == admin_id).all()]
     if not clientes_ids:
         return []
-    prestamos_ids = [p[0] for p in db.query(Prestamo.id).filter(Prestamo.cliente_id.in_(clientes_ids)).all()]
+    prestamos_ids = [
+        p[0]
+        for p in db.query(Prestamo.id)
+        .filter(Prestamo.cliente_id.in_(clientes_ids), Prestamo.pagado == False)
+        .all()
+    ]
     if not prestamos_ids:
         return []
     cuotas = db.query(Cuota).filter(
@@ -116,6 +165,7 @@ def alertas_cuotas_vencidas(current_user: Usuario = Depends(get_current_user), d
 
         cuota.atrasada = True
         dias_atrasados = (hoy - cuota.fecha_vencimiento).days if cuota.fecha_vencimiento else 0
+        saldo_prestamo = deuda_pendiente(db, prestamo)
         alertas.append({
             "id": cuota.id,
             "cuota_id": cuota.id,
@@ -124,11 +174,15 @@ def alertas_cuotas_vencidas(current_user: Usuario = Depends(get_current_user), d
             "cliente_nombre": cliente.nombres,
             "cliente_dia_cobro": cliente.dia_cobro,
             "cliente_telefono": cliente.telefono,
+            "cliente_direccion": cliente.direccion or "",
+            "cliente_barrio": cliente.barrio or "",
+            "ruta": prestamo.ruta or cliente.ruta or cliente.dia_cobro,
             "cedula": cliente.cedula,
             "numero_cuota": cuota.numero_cuota,
             "total_cuotas": db.query(Cuota).filter(Cuota.prestamo_id == pid).count(),
             "valor": cuota.valor_cuota,
             "pendiente": cuota.valor_pendiente,
+            "deuda_restante": saldo_prestamo,
             "vencimiento": cuota.fecha_vencimiento,
             "dias_atrasados": dias_atrasados,
             "frecuencia": prestamo.frecuencia or "semanal",
@@ -163,8 +217,8 @@ def gestionar_cuota_vencida(request: GestionCuotaVencidaRequest, current_user: U
         return {"status": "success", "mensaje": "Se dejó la cuota tal como está"}
 
     if request.accion == "rodar_cuota":
-        dias_extra = {"semanal": 7, "quincenal": 15, "mensual": 30}.get(request.frecuencia, 7)
-        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else date.today() + timedelta(days=dias_extra)
+        dias_extra = {"diario": 1, "semanal": 7, "quincenal": 15, "mensual": 30}.get(request.frecuencia, 7)
+        nueva_fecha = (cuota.fecha_vencimiento + timedelta(days=dias_extra)) if cuota.fecha_vencimiento else hoy_colombia() + timedelta(days=dias_extra)
         cuota.fecha_vencimiento = nueva_fecha
         cuota.atrasada = False
         db.commit()
@@ -209,6 +263,7 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
     direccion = request.query_params.get("direccion") if request.query_params.get("direccion") is not None else body.get("direccion")
     barrio = request.query_params.get("barrio") if request.query_params.get("barrio") is not None else body.get("barrio")
     notas = request.query_params.get("notas") if request.query_params.get("notas") is not None else body.get("notas")
+    frecuencia = request.query_params.get("frecuencia") if request.query_params.get("frecuencia") is not None else body.get("frecuencia")
 
     if nombres:
         cliente.nombres = nombres
@@ -221,6 +276,14 @@ async def editar_cliente_admin(request: Request, cliente_id: int, nombres: str =
         cliente.telefono = telefono
     if dia_cobro:
         cliente.dia_cobro = dia_cobro
+    if frecuencia:
+        cliente.frecuencia = str(frecuencia).strip().lower()
+    if dia_cobro or frecuencia:
+        nueva_ruta = ruta_por_frecuencia(cliente.frecuencia or "semanal", cliente.dia_cobro or "lunes")
+        cliente.ruta = nueva_ruta
+        for p in db.query(Prestamo).filter(Prestamo.cliente_id == cliente.id, Prestamo.pagado == False).all():
+            p.frecuencia = cliente.frecuencia or "semanal"
+            p.ruta = nueva_ruta
     if activo is not None:
         cliente.activo = activo
     if direccion is not None:

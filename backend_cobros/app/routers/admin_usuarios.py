@@ -25,12 +25,16 @@ def registrar_trabajador(usuario: UsuarioRegistro, current_user: Usuario = Depen
     if db_usuario:
         raise HTTPException(status_code=400, detail="El email ya está registrado")
     
-    # Crear nuevo trabajador (siempre como TRABAJADOR, vinculado al admin)
+    # Crear nuevo trabajador (vinculado al admin; puede ser trabajador o administrador)
+    rol_val = usuario.rol.value if isinstance(usuario.rol, RolUsuario) else str(usuario.rol or "trabajador")
+    if rol_val not in (RolUsuario.TRABAJADOR.value, RolUsuario.ADMINISTRADOR.value):
+        rol_val = RolUsuario.TRABAJADOR.value
     nuevo_trabajador = Usuario(
         nombre=usuario.nombres,
         email=usuario.email,
+        telefono=usuario.telefono,
         password_hash=hash_password(usuario.password),
-        rol=RolUsuario.TRABAJADOR,
+        rol=rol_val,
         creado_por=admin_id
     )
     db.add(nuevo_trabajador)
@@ -53,10 +57,10 @@ def listar_trabajadores(current_user: Usuario = Depends(get_current_user), db: S
     if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
         raise HTTPException(status_code=403, detail="Solo administradores pueden acceder a esto")
     
-    # Obtener trabajadores creados por este admin
+    # Obtener trabajadores (y otros administradores creados por este admin)
     trabajadores = db.query(Usuario).filter(
-        Usuario.rol == RolUsuario.TRABAJADOR,
-        Usuario.creado_por == admin_id
+        Usuario.creado_por == admin_id,
+        Usuario.rol.in_([RolUsuario.TRABAJADOR, RolUsuario.ADMINISTRADOR]),
     ).all()
     
     resultado = []
@@ -71,6 +75,8 @@ def listar_trabajadores(current_user: Usuario = Depends(get_current_user), db: S
             "id": t.id,
             "nombre": t.nombre,
             "email": t.email,
+            "telefono": t.telefono,
+            "rol": t.rol,
             "activo": t.activo,
             "fecha_creacion": t.fecha_creacion,
             "clientes_asignados": clientes_asignados,
@@ -89,8 +95,8 @@ async def editar_trabajador(request: Request, trabajador_id: int, nombres: str =
 
     trabajador = db.query(Usuario).filter(
         Usuario.id == trabajador_id,
-        Usuario.rol == RolUsuario.TRABAJADOR,
-        Usuario.creado_por == admin_id
+        Usuario.creado_por == admin_id,
+        Usuario.rol.in_([RolUsuario.TRABAJADOR, RolUsuario.ADMINISTRADOR]),
     ).first()
     if not trabajador:
         raise HTTPException(status_code=404, detail="Trabajador no encontrado")
@@ -103,6 +109,8 @@ async def editar_trabajador(request: Request, trabajador_id: int, nombres: str =
 
     nombres = request.query_params.get("nombres") if request.query_params.get("nombres") is not None else (body.get("nombres") or nombres)
     email = request.query_params.get("email") if request.query_params.get("email") is not None else (body.get("email") or email)
+    telefono = request.query_params.get("telefono") if request.query_params.get("telefono") is not None else body.get("telefono")
+    rol = request.query_params.get("rol") if request.query_params.get("rol") is not None else body.get("rol")
     activo_raw = request.query_params.get("activo") if request.query_params.get("activo") is not None else body.get("activo")
     password = request.query_params.get("password") if request.query_params.get("password") is not None else (body.get("password") or password)
     activo = _coerce_bool(activo_raw) if activo_raw is not None else activo
@@ -115,6 +123,10 @@ async def editar_trabajador(request: Request, trabajador_id: int, nombres: str =
         if existe:
             raise HTTPException(status_code=400, detail="Email ya en uso")
         trabajador.email = email
+    if telefono is not None:
+        trabajador.telefono = str(telefono).strip() or None
+    if rol in (RolUsuario.TRABAJADOR.value, RolUsuario.ADMINISTRADOR.value):
+        trabajador.rol = rol
     if activo is not None:
         trabajador.activo = activo
     if password:
@@ -135,8 +147,8 @@ def eliminar_trabajador(trabajador_id: int, current_user: Usuario = Depends(get_
 
     trabajador = db.query(Usuario).filter(
         Usuario.id == trabajador_id,
-        Usuario.rol == RolUsuario.TRABAJADOR,
-        Usuario.creado_por == admin_id
+        Usuario.creado_por == admin_id,
+        Usuario.rol.in_([RolUsuario.TRABAJADOR, RolUsuario.ADMINISTRADOR]),
     ).first()
     if not trabajador:
         raise HTTPException(status_code=404, detail="Trabajador no encontrado")

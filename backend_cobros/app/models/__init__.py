@@ -5,6 +5,7 @@ from datetime import date, datetime
 from sqlalchemy import Boolean, Column, Date, DateTime, Float, Integer, String
 
 from app.core.database import Base
+from app.utils.tiempo import hoy_colombia
 
 
 class RolUsuario(str, enum.Enum):
@@ -14,6 +15,7 @@ class RolUsuario(str, enum.Enum):
 
 
 class FrecuenciaCuota(str, enum.Enum):
+    DIARIO = "diario"
     SEMANAL = "semanal"
     QUINCENAL = "quincenal"
     MENSUAL = "mensual"
@@ -145,7 +147,7 @@ class IngresoDia(Base):
     __tablename__ = "ingresos_dia"
     id = Column(Integer, primary_key=True, index=True)
     usuario_id = Column(Integer, index=True)
-    fecha = Column(Date, default=date.today)
+    fecha = Column(Date, default=hoy_colombia)
     ingreso_cuotas = Column(Float, default=0.0)
     ingreso_cartulinas = Column(Float, default=0.0)
     total_ingresos = Column(Float, default=0.0)
@@ -155,7 +157,7 @@ class GastoDia(Base):
     __tablename__ = "gastos_dia"
     id = Column(Integer, primary_key=True, index=True)
     usuario_id = Column(Integer, index=True)
-    fecha = Column(Date, default=date.today)
+    fecha = Column(Date, default=hoy_colombia)
     concepto = Column(String)
     valor = Column(Float)
     fecha_registro = Column(DateTime, default=datetime.utcnow)

@@ -7,7 +7,8 @@ tenga asignados. El desarrollador actúa como superusuario de soporte.
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models import Cliente, RolUsuario, TrabajadorDia, Usuario
+from app.models import AperturaRuta, Cliente, RolUsuario, TrabajadorDia, Usuario
+from app.utils.tiempo import hoy_colombia
 
 
 def es_administrador(usuario: Usuario) -> bool:
@@ -68,7 +69,20 @@ def verificar_acceso_cliente(db: Session, cliente: Cliente, usuario: Usuario) ->
                 status_code=403,
                 detail="No tienes permiso para acceder a este cliente",
             )
-        if cliente.dia_cobro not in dias_asignados(db, usuario.id):
+        rutas_hoy = {
+            a.ruta
+            for a in db.query(AperturaRuta)
+            .filter(
+                AperturaRuta.trabajador_id == usuario.id,
+                AperturaRuta.fecha == hoy_colombia(),
+                AperturaRuta.cerrada == False,
+            )
+            .all()
+        }
+        if (
+            cliente.dia_cobro not in dias_asignados(db, usuario.id)
+            and (cliente.ruta or cliente.dia_cobro) not in rutas_hoy
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="No tienes permiso para acceder a este cliente",

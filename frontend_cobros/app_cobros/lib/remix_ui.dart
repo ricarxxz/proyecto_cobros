@@ -1,4 +1,69 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Formatea un texto numérico con puntos de miles (`150000` -> `150.000`).
+String formatearMilesTexto(String raw) {
+  var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty) return '';
+  digits = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final buf = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
+    buf.write(digits[i]);
+  }
+  return buf.toString();
+}
+
+/// Convierte un texto con puntos de miles a número (`150.000` -> `150000`).
+double parseMilesTexto(String raw) {
+  final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  return double.tryParse(digits) ?? 0;
+}
+
+/// Formatea dígitos con puntos de miles en tiempo real manteniendo el cursor.
+class MilesInputFormatter extends TextInputFormatter {
+  const MilesInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final cursorOffset = newValue.selection.end;
+    var digitsBeforeCursor = 0;
+    if (cursorOffset > 0) {
+      final safeEnd = cursorOffset.clamp(0, newValue.text.length);
+      for (var i = 0; i < safeEnd; i++) {
+        final code = newValue.text.codeUnitAt(i);
+        if (code >= 48 && code <= 57) digitsBeforeCursor++;
+      }
+    }
+
+    final formatted = formatearMilesTexto(newValue.text);
+    if (formatted.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+
+    final totalDigits = formatted.replaceAll('.', '').length;
+    final targetDigits = digitsBeforeCursor.clamp(0, totalDigits);
+
+    var newCursor = 0;
+    var seenDigits = 0;
+    while (newCursor < formatted.length && seenDigits < targetDigits) {
+      final code = formatted.codeUnitAt(newCursor);
+      if (code >= 48 && code <= 57) seenDigits++;
+      newCursor++;
+    }
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: newCursor),
+    );
+  }
+}
 
 /// Colores y piezas visuales tomadas del mockup "Remix Tu Cobro".
 ///

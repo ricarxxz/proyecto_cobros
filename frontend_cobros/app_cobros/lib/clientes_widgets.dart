@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'dart:convert';
 
+import 'administrar_clientes_widgets.dart';
 import 'api_client.dart';
 import 'prestamos_widgets.dart';
+import 'remix_ui.dart';
 import 'theme.dart';
+import 'tiempo.dart';
 import 'widgets.dart';
 
 /// Pestaña "Mis Cobros": clientes de la ruta abierta con su saldo.
@@ -26,40 +29,100 @@ class _ClientesScreenState extends State<ClientesScreen> {
   List<dynamic> _rutas = [];
   bool _cargando = true;
   bool _puedeCobrar = true;
-  String _ruta = '';
+  String _diaSeleccionado = _diaHoyEtiqueta();
   String _frecuencia = 'todas';
   String _busqueda = '';
+
+  static const _diasOpciones = [
+    'Todos',
+    'Lunes',
+    'Martes',
+    'Miércoles',
+    'Jueves',
+    'Viernes',
+    'Sábado',
+    'Domingo',
+  ];
+
+  static String _diaHoyEtiqueta() {
+    const etiquetas = [
+      'Lunes',
+      'Martes',
+      'Miércoles',
+      'Jueves',
+      'Viernes',
+      'Sábado',
+      'Domingo',
+    ];
+    return etiquetas[ahoraColombia().weekday - 1];
+  }
+
+  static String _claveDia(String etiqueta) {
+    return etiqueta
+        .trim()
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u');
+  }
 
   @override
   void initState() {
     super.initState();
+    if (widget.rutaInicial != null && widget.rutaInicial!.isNotEmpty) {
+      final r = widget.rutaInicial!.toLowerCase();
+      if (r == 'diarios') {
+        _diaSeleccionado = 'Todos';
+        _frecuencia = 'diario';
+      } else if (r == 'quincenales') {
+        _diaSeleccionado = 'Todos';
+        _frecuencia = 'quincenal';
+      } else if (r == 'mensuales') {
+        _diaSeleccionado = 'Todos';
+        _frecuencia = 'mensual';
+      } else {
+        for (final op in _diasOpciones) {
+          if (_claveDia(op) == r) {
+            _diaSeleccionado = op;
+            break;
+          }
+        }
+      }
+    }
     _cargar();
+  }
+
+  String _rutaParaQuery() {
+    if (!widget.esAdmin) return '';
+    if (_frecuencia == 'diario') return 'diarios';
+    if (_frecuencia == 'quincenal') return 'quincenales';
+    if (_frecuencia == 'mensual') return 'mensuales';
+    if (_diaSeleccionado != 'Todos') return _claveDia(_diaSeleccionado);
+    return 'todas';
   }
 
   Future<void> _cargar() async {
     setState(() => _cargando = true);
     try {
+      final fecha = fechaIsoColombia();
       final respEstado = await apiGet(
-        Uri.parse('$apiBaseUrl/api/rutas/estado-cobro'),
+        Uri.parse('$apiBaseUrl/api/rutas/estado-cobro?fecha=$fecha'),
       );
-      final respRutas = await apiGet(Uri.parse('$apiBaseUrl/api/rutas'));
+      final respRutas = await apiGet(
+        Uri.parse('$apiBaseUrl/api/rutas?fecha=$fecha'),
+      );
       if (!mounted) return;
 
       var rutas = respRutas.statusCode == 200 ? jsonDecode(respRutas.body) : [];
       final estado = respEstado.statusCode == 200
           ? jsonDecode(respEstado.body)
-          : {'puede_cobrar': true};
+          : {'puede_cobrar': false};
 
-      final abiertas = rutas.where((r) => r['abierta'] == true).toList();
-      if (widget.rutaInicial != null && widget.rutaInicial!.isNotEmpty) {
-        _ruta = widget.rutaInicial!;
-      } else if (_ruta.isEmpty ||
-          !abiertas.any((r) => r['clave'] == _ruta)) {
-        _ruta = abiertas.isNotEmpty ? abiertas.first['clave'] : '';
-      }
-
+      final rutaQuery = _rutaParaQuery();
       final params = <String, String>{
-        if (_ruta.isNotEmpty) 'ruta': _ruta,
+        if (rutaQuery.isNotEmpty) 'ruta': rutaQuery,
         if (_frecuencia != 'todas') 'frecuencia': _frecuencia,
         if (_busqueda.trim().isNotEmpty) 'q': _busqueda.trim(),
       };
@@ -83,7 +146,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
             final ob = (b['orden'] as num?)?.toDouble() ?? 0;
             return oa.compareTo(ob);
           });
-        _puedeCobrar = estado['puede_cobrar'] != false;
+        _puedeCobrar = estado['puede_cobrar'] == true;
       });
     } catch (e) {
       if (mounted) {
@@ -139,7 +202,9 @@ class _ClientesScreenState extends State<ClientesScreen> {
   Future<void> _cobrar(dynamic cliente) async {
     if (!_puedeCobrar) {
       _aviso(
-        'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta.',
+        widget.esAdmin
+            ? 'Debes abrir una ruta de cobro en "Rutas: Abrir y Cerrar" antes de cobrar o registrar cartulinas.'
+            : 'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta.',
         error: true,
       );
       return;
@@ -154,9 +219,9 @@ class _ClientesScreenState extends State<ClientesScreen> {
     final valorCuota = (cliente['valor_cuota'] ?? 0).toDouble();
 
     final valorCtrl = TextEditingController(
-      text: valorCuota > 0
-          ? valorCuota.toStringAsFixed(0)
-          : pendiente.toStringAsFixed(0),
+      text: formatearMilesTexto(
+        (valorCuota > 0 ? valorCuota : pendiente).toStringAsFixed(0),
+      ),
     );
     final cartulinaCtrl = TextEditingController(text: '0');
     final notaCtrl = TextEditingController();
@@ -164,96 +229,142 @@ class _ClientesScreenState extends State<ClientesScreen> {
 
     final guardar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text('Cobrar a ${cliente['nombres']}'),
-          content: Column(
+      barrierColor: const Color(0x881E293B),
+      builder: (ctx) => RemixModalCard(
+        title: 'Cobrar a ${cliente['nombres']}',
+        subtitle:
+            'Saldo pendiente: ${formatoMonto(pendiente)} · Cuota: ${formatoMonto(valorCuota)}',
+        onClose: () => Navigator.pop(ctx, false),
+        child: StatefulBuilder(
+          builder: (ctx, setState) => Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Saldo pendiente: ${formatoMonto(pendiente)} · Cuota: ${formatoMonto(valorCuota)}',
-                style: const TextStyle(fontSize: 12.5),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SelectorTipo(
+                        etiqueta: 'Cuota',
+                        seleccionado: tipo == 'cuota',
+                        onTap: () => setState(() {
+                          tipo = 'cuota';
+                          valorCtrl.text = formatearMilesTexto(
+                            valorCuota.toStringAsFixed(0),
+                          );
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SelectorTipo(
+                        etiqueta: 'Abono',
+                        seleccionado: tipo == 'abono',
+                        onTap: () => setState(() {
+                          tipo = 'abono';
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SelectorTipo(
+                        etiqueta: 'Liquidar',
+                        seleccionado: tipo == 'liquidacion',
+                        onTap: () => setState(() {
+                          tipo = 'liquidacion';
+                          valorCtrl.text = formatearMilesTexto(
+                            pendiente.toStringAsFixed(0),
+                          );
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
-                    child: _SelectorTipo(
-                      etiqueta: 'Cuota',
-                      seleccionado: tipo == 'cuota',
-                      onTap: () => setState(() {
-                        tipo = 'cuota';
-                        valorCtrl.text = valorCuota.toStringAsFixed(0);
-                      }),
+                    child: TextField(
+                      controller: valorCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: const [MilesInputFormatter()],
+                      decoration: remixInput(
+                        label: 'Valor cuota / abono',
+                        icon: Icons.payments_outlined,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: _SelectorTipo(
-                      etiqueta: 'Liquidar',
-                      seleccionado: tipo == 'liquidacion',
-                      onTap: () => setState(() {
-                        tipo = 'liquidacion';
-                        valorCtrl.text = pendiente.toStringAsFixed(0);
-                      }),
+                    child: TextField(
+                      controller: cartulinaCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: const [MilesInputFormatter()],
+                      decoration: remixInput(
+                        label: 'Cartulina (opcional)',
+                        icon: Icons.receipt_outlined,
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: valorCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Valor a cobrar',
-                  prefixIcon: Icon(Icons.payments_outlined),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: cartulinaCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Cartulina',
-                  prefixIcon: Icon(Icons.receipt_outlined),
-                ),
-              ),
               const SizedBox(height: 12),
               TextField(
                 controller: notaCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nota (opcional)',
-                  hintText: 'Ej. Pago en efectivo o transferencia',
+                decoration: remixInput(
+                  label: 'Nota (opcional)',
+                  hint: 'Ej. Pago en efectivo o transferencia',
                 ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Volver'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RemixColors.azul,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Registrar ingreso'),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Volver'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Registrar cobro'),
-            ),
-          ],
         ),
       ),
     );
 
     if (guardar != true || !mounted) return;
 
-    final valor = double.tryParse(
-          valorCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
-        ) ??
-        0;
-    final cartulina = double.tryParse(
-          cartulinaCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
-        ) ??
-        0;
-    if (valor <= 0) {
+    final valor = parseMilesTexto(valorCtrl.text);
+    final cartulina = parseMilesTexto(cartulinaCtrl.text);
+    if (valor <= 0 && cartulina <= 0) {
       _aviso('Ingresa un valor válido.', error: true);
       return;
     }
@@ -329,22 +440,26 @@ class _ClientesScreenState extends State<ClientesScreen> {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0xFFFECACA)),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.lock_clock, color: AppColors.rojo, size: 20),
-                SizedBox(width: 10),
+                const Icon(Icons.lock_clock, color: AppColors.rojo, size: 20),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta para poder cobrar.',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF7F1D1D)),
+                    widget.esAdmin
+                        ? 'No hay una ruta abierta hoy. Abre una ruta en "Rutas: Abrir y Cerrar" para poder cobrar o registrar cartulinas.'
+                        : 'No tienes una ruta abierta hoy. Pide al administrador que abra tu ruta para poder cobrar.',
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF7F1D1D)),
                   ),
                 ),
               ],
             ),
           ),
         _buscador(),
-        const SizedBox(height: 10),
-        _filtros(),
+        if (widget.esAdmin) ...[
+          const SizedBox(height: 10),
+          _filtros(),
+        ],
         const SizedBox(height: 12),
         if (_clientes.isEmpty)
           const EmptyState(
@@ -758,14 +873,25 @@ class _ClientesScreenState extends State<ClientesScreen> {
                   ],
                 )
               else
-                SizedBox(
-                  width: double.infinity,
-                  child: _botonResumen(
-                    'Cerrar',
-                    const Color(0xFFF1F5F9),
-                    const Color(0xFF334155),
-                    () => Navigator.pop(ctx),
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.esAdmin) ...[
+                      _botonResumen(
+                        'Crear nuevo préstamo',
+                        const Color(0xFF2563EB),
+                        Colors.white,
+                        () => Navigator.pop(ctx, 'nuevo_prestamo'),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    _botonResumen(
+                      'Cerrar',
+                      const Color(0xFFF1F5F9),
+                      const Color(0xFF334155),
+                      () => Navigator.pop(ctx),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -778,6 +904,15 @@ class _ClientesScreenState extends State<ClientesScreen> {
       await _cobrar(cliente);
     } else if (accion == 'aplazar') {
       await _aplazar(cliente);
+    } else if (accion == 'nuevo_prestamo') {
+      final ok = await mostrarModalNuevoPrestamo(
+        context,
+        cliente: cliente as Map<String, dynamic>,
+      );
+      if (ok && mounted) {
+        _aviso('Préstamo creado');
+        _cargar();
+      }
     }
   }
 
@@ -817,25 +952,26 @@ class _ClientesScreenState extends State<ClientesScreen> {
   }
 
   Widget _filtros() {
-    final rutas = _rutas.where((r) => r['abierta'] == true).toList();
-
     return Row(
       children: [
         Expanded(
           child: _PastillaFiltro(
             icono: Icons.event_outlined,
-            etiqueta: _ruta.isEmpty ? 'Ruta' : _nombreRuta(_ruta),
-            items: rutas
-                .map(
-                  (r) => DropdownMenuItem(
-                    value: r['clave'],
-                    child: Text(r['nombre']),
-                  ),
-                )
+            etiqueta: _diaSeleccionado,
+            items: _diasOpciones
+                .map((d) => DropdownMenuItem(value: d, child: Text(d)))
                 .toList(),
-            valor: _ruta.isEmpty ? null : _ruta,
+            valor: _diaSeleccionado,
             onChanged: (v) {
-              setState(() => _ruta = v ?? '');
+              setState(() {
+                _diaSeleccionado = (v as String?) ?? 'Todos';
+                if (_diaSeleccionado != 'Todos' &&
+                    (_frecuencia == 'diario' ||
+                        _frecuencia == 'quincenal' ||
+                        _frecuencia == 'mensual')) {
+                  _frecuencia = 'semanal';
+                }
+              });
               _cargar();
             },
           ),
@@ -843,7 +979,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
         const SizedBox(width: 8),
         Expanded(
           child: _PastillaFiltro(
-            icono: Icons.repeat,
+            icono: Icons.swap_horiz_rounded,
             etiqueta: 'Cobro',
             items: const [
               DropdownMenuItem(value: 'todas', child: Text('Todas')),
@@ -854,20 +990,20 @@ class _ClientesScreenState extends State<ClientesScreen> {
             ],
             valor: _frecuencia,
             onChanged: (v) {
-              setState(() => _frecuencia = v ?? 'todas');
+              setState(() {
+                _frecuencia = (v as String?) ?? 'todas';
+                if (_frecuencia == 'diario' ||
+                    _frecuencia == 'quincenal' ||
+                    _frecuencia == 'mensual') {
+                  _diaSeleccionado = 'Todos';
+                }
+              });
               _cargar();
             },
           ),
         ),
       ],
     );
-  }
-
-  String _nombreRuta(String clave) {
-    for (final r in _rutas) {
-      if (r['clave'] == clave) return '${r['nombre']}';
-    }
-    return clave;
   }
 
   Widget _buscador() {

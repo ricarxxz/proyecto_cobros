@@ -8,6 +8,7 @@ from sqlalchemy.sql import func
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
 from app.core.prestamos import cerrar_cuotas_pendientes, recalcular_deuda_prestamo
+from app.core.rutas import tiene_ruta_abierta_hoy
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
@@ -17,6 +18,7 @@ from app.utils.helpers import (
     calcular_fecha_vencimiento,
     ruta_por_frecuencia,
 )
+from app.utils.tiempo import hoy_colombia
 
 router = APIRouter()
 @router.post("/api/prestamos/crear")
@@ -31,6 +33,22 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
     cliente = db.query(Cliente).filter(Cliente.id == prestamo.cliente_id, Cliente.usuario_id == usuario_id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente no encontrado o no pertenece a este admin")
+
+    hoy = hoy_colombia()
+    if not tiene_ruta_abierta_hoy(db, usuario, hoy):
+        raise HTTPException(
+            status_code=400,
+            detail="Debes abrir una ruta de cobro hoy antes de generar un crédito.",
+        )
+
+    frec_str = prestamo.frecuencia.value if hasattr(prestamo.frecuencia, "value") else str(prestamo.frecuencia)
+    ruta_prestamo = cliente.ruta or ruta_por_frecuencia(frec_str, cliente.dia_cobro)
+    if not prestamo.cobrar_cartulina:
+        valor_cartulina_calc = 0.0
+    elif getattr(prestamo, "valor_cartulina", None) is not None:
+        valor_cartulina_calc = round(max(0.0, float(prestamo.valor_cartulina)), 2)
+    else:
+        valor_cartulina_calc = calcular_cartulina(prestamo.monto_prestado)
     
     # Verificar deuda activa
     prestamo_activo = db.query(Prestamo).filter(
@@ -48,9 +66,7 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
             # Suma: añadir al préstamo existente y recacular cuotas
             interes = prestamo.monto_prestado * (prestamo.interes_porcentaje / 100)
             nueva_deuda = prestamo.monto_prestado + interes
-            valor_cartulina = calcular_cartulina(prestamo.monto_prestado)
-            if not prestamo.cobrar_cartulina:
-                valor_cartulina = 0.0
+            valor_cartulina = valor_cartulina_calc
             
             total_deuda_final = round(deuda_anterior + nueva_deuda, 2)
             valor_cuota = total_deuda_final / prestamo.numero_cuotas
@@ -70,7 +86,7 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
             
             # Crear nuevas cuotas con el nuevo número
             for i in range(1, prestamo.numero_cuotas + 1):
-                fecha_vencimiento = calcular_fecha_vencimiento(date.today(), i, prestamo.frecuencia)
+                fecha_vencimiento = calcular_fecha_vencimiento(hoy, i, prestamo.frecuencia)
                 cuota = Cuota(
                     prestamo_id=prestamo_activo.id,
                     numero_cuota=i,
@@ -82,9 +98,9 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
             db.commit()
             
             # Registrar cartulina
-            ingreso = db.query(IngresoDia).filter(IngresoDia.usuario_id == usuario_id, IngresoDia.fecha == date.today()).first()
+            ingreso = db.query(IngresoDia).filter(IngresoDia.usuario_id == usuario_id, IngresoDia.fecha == hoy).first()
             if not ingreso:
-                ingreso = IngresoDia(usuario_id=usuario_id)
+                ingreso = IngresoDia(usuario_id=usuario_id, fecha=hoy)
                 db.add(ingreso)
             if ingreso.ingreso_cartulinas is None: ingreso.ingreso_cartulinas = 0.0
             ingreso.ingreso_cartulinas += valor_cartulina
@@ -119,9 +135,7 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
     # Crear nuevo préstamo (sin deuda activa o refinanciación)
     interes = prestamo.monto_prestado * (prestamo.interes_porcentaje / 100)
     total_deuda = prestamo.monto_prestado + interes
-    valor_cartulina = calcular_cartulina(prestamo.monto_prestado)
-    if not prestamo.cobrar_cartulina:
-        valor_cartulina = 0.0
+    valor_cartulina = valor_cartulina_calc
     valor_cuota = total_deuda / prestamo.numero_cuotas
     
     nuevo_prestamo = Prestamo(
@@ -132,17 +146,15 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
         deuda_restante=total_deuda,
         interes_porcentaje=prestamo.interes_porcentaje,
         valor_cartulina=valor_cartulina,
-        frecuencia=prestamo.frecuencia,
-        ruta=cliente.ruta or ruta_por_frecuencia(
-            prestamo.frecuencia, cliente.dia_cobro
-        ),
+        frecuencia=frec_str,
+        ruta=ruta_prestamo,
     )
     db.add(nuevo_prestamo)
     db.commit()
     db.refresh(nuevo_prestamo)
     
     for i in range(1, prestamo.numero_cuotas + 1):
-        fecha_vencimiento = calcular_fecha_vencimiento(date.today(), i, prestamo.frecuencia)
+        fecha_vencimiento = calcular_fecha_vencimiento(hoy, i, prestamo.frecuencia)
         cuota = Cuota(
             prestamo_id=nuevo_prestamo.id,
             numero_cuota=i,
@@ -154,9 +166,9 @@ def crear_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends(g
     db.commit()
     
     # Registrar ingreso de cartulina
-    ingreso = db.query(IngresoDia).filter(IngresoDia.usuario_id == usuario_id, IngresoDia.fecha == date.today()).first()
+    ingreso = db.query(IngresoDia).filter(IngresoDia.usuario_id == usuario_id, IngresoDia.fecha == hoy).first()
     if not ingreso:
-        ingreso = IngresoDia(usuario_id=usuario_id)
+        ingreso = IngresoDia(usuario_id=usuario_id, fecha=hoy)
         db.add(ingreso)
     if ingreso.ingreso_cartulinas is None: ingreso.ingreso_cartulinas = 0.0
     ingreso.ingreso_cartulinas += valor_cartulina
@@ -201,6 +213,13 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
 
     verificar_acceso_cliente(db, cliente, usuario)
 
+    hoy = hoy_colombia()
+    if not tiene_ruta_abierta_hoy(db, usuario, hoy):
+        raise HTTPException(
+            status_code=400,
+            detail="Debes abrir una ruta de cobro hoy antes de generar o renovar un crédito.",
+        )
+
     # Obtener el préstamo anterior (el más reciente sin pagarse completamente)
     prestamo_anterior = db.query(Prestamo).filter(
         Prestamo.cliente_id == prestamo.cliente_id,
@@ -216,11 +235,16 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
         prestamo_anterior.fecha_finalizacion = datetime.utcnow()
     
     # Cálculos para nuevo préstamo
+    frec_str = prestamo.frecuencia.value if hasattr(prestamo.frecuencia, "value") else str(prestamo.frecuencia)
+    ruta_prestamo = cliente.ruta or ruta_por_frecuencia(frec_str, cliente.dia_cobro)
     interes = prestamo.monto_prestado * (prestamo.interes_porcentaje / 100)
     total_deuda = prestamo.monto_prestado + interes
-    valor_cartulina = calcular_cartulina(prestamo.monto_prestado)
     if not prestamo.cobrar_cartulina:
         valor_cartulina = 0.0
+    elif getattr(prestamo, "valor_cartulina", None) is not None:
+        valor_cartulina = round(max(0.0, float(prestamo.valor_cartulina)), 2)
+    else:
+        valor_cartulina = calcular_cartulina(prestamo.monto_prestado)
     valor_cuota = total_deuda / prestamo.numero_cuotas
     
     # Crear nuevo préstamo
@@ -232,7 +256,8 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
         deuda_restante=total_deuda,
         interes_porcentaje=prestamo.interes_porcentaje,
         valor_cartulina=valor_cartulina,
-        frecuencia=prestamo.frecuencia
+        frecuencia=frec_str,
+        ruta=ruta_prestamo,
     )
     db.add(nuevo_prestamo)
     db.commit()
@@ -241,7 +266,7 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
     # Crear cuotas
     for i in range(1, prestamo.numero_cuotas + 1):
         fecha_vencimiento = calcular_fecha_vencimiento(
-            date.today(), i, prestamo.frecuencia
+            hoy, i, prestamo.frecuencia
         )
         cuota = Cuota(
             prestamo_id=nuevo_prestamo.id,
@@ -256,11 +281,11 @@ def renovar_prestamo(prestamo: PrestamoRegistro, current_user: Usuario = Depends
     # Registrar ingreso de cartulina
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == usuario_id,
-        IngresoDia.fecha == date.today()
+        IngresoDia.fecha == hoy
     ).first()
     
     if not ingreso:
-        ingreso = IngresoDia(usuario_id=usuario_id)
+        ingreso = IngresoDia(usuario_id=usuario_id, fecha=hoy)
         db.add(ingreso)
 
     if ingreso.ingreso_cartulinas is None:

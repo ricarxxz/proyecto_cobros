@@ -1,7 +1,7 @@
 """Rutas de cobro: abrir y cerrar el cobro de cada día."""
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -13,6 +13,7 @@ from app.core.rutas import (
     nombre_ruta,
     ruta_corresponde_al_dia,
     rutas_abiertas_del_usuario,
+    tiene_ruta_abierta_hoy,
     totales_ruta,
 )
 from app.core.security import get_current_user, hash_password, verify_password
@@ -138,8 +139,9 @@ def abrir_ruta(
 
 
 @router.post("/api/rutas/{clave}/cerrar")
-def cerrar_cobro_ruta(
+async def cerrar_cobro_ruta(
     clave: str,
+    request: Request,
     nota: str = None,
     fecha: date = None,
     current_user: Usuario = Depends(get_current_user),
@@ -147,6 +149,13 @@ def cerrar_cobro_ruta(
 ):
     """Cierra el cobro del día de una ruta y guarda el cierre."""
     dia = fecha or hoy_colombia()
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if nota is None and isinstance(body, dict):
+        nota = body.get("nota")
     ruta = db.query(RutaCobro).filter(RutaCobro.clave == clave).first()
     if not ruta:
         raise HTTPException(status_code=404, detail="Ruta no encontrada")
@@ -176,13 +185,12 @@ def estado_cobro(
     current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Rutas abiertas hoy por el usuario actual.
-
-    Si no hay ninguna, el usuario no puede cobrar.
-    """
+    """Rutas abiertas hoy por el usuario actual (y por su equipo)."""
     dia = fecha or hoy_colombia()
     rutas = rutas_abiertas_del_usuario(db, current_user.id, dia)
+    equipo_abierto = tiene_ruta_abierta_hoy(db, current_user, dia)
     return {
-        "puede_cobrar": len(rutas) > 0,
+        "puede_cobrar": len(rutas) > 0 or (current_user.rol == RolUsuario.ADMINISTRADOR and equipo_abierto),
+        "tiene_ruta_abierta": equipo_abierto,
         "rutas": [{"clave": r.clave, "nombre": r.nombre or nombre_ruta(r.clave)} for r in rutas],
     }

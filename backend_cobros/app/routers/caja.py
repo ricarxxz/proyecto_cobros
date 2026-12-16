@@ -11,6 +11,7 @@ from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
 from app.utils.helpers import _coerce_bool, calcular_cartulina, calcular_fecha_vencimiento
+from app.utils.tiempo import hoy_colombia, rango_utc_del_dia
 
 router = APIRouter()
 @router.post("/api/gastos/registrar")
@@ -21,7 +22,7 @@ def registrar_gasto(gasto: GastoDiaRegistroV2, current_user: Usuario = Depends(g
         usuario_id=usuario_id,
         concepto=gasto.concepto,
         valor=gasto.valor,
-        fecha=gasto.fecha or date.today(),
+        fecha=gasto.fecha or hoy_colombia(),
         categoria=gasto.categoria,
         ruta=gasto.ruta,
     )
@@ -34,11 +35,32 @@ def registrar_gasto(gasto: GastoDiaRegistroV2, current_user: Usuario = Depends(g
         "mensaje": f"Gasto de ${gasto.valor} ({gasto.concepto}) registrado"
     }
 
+
+@router.post("/api/gastos/{gasto_id}/eliminar")
+def eliminar_gasto(
+    gasto_id: int,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Elimina un gasto registrado por el usuario o su equipo."""
+    gasto = db.query(GastoDia).filter(GastoDia.id == gasto_id).first()
+    if not gasto:
+        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+
+    permitidos = set(ids_equipo(db, current_user))
+    if gasto.usuario_id not in permitidos:
+        raise HTTPException(status_code=403, detail="No tienes permiso para eliminar este gasto")
+
+    db.delete(gasto)
+    db.commit()
+    return {"status": "success", "mensaje": "Gasto eliminado"}
+
 @router.get("/api/ingresos-gastos/resumen-dia")
 def resumen_dia(fecha: date = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     usuario_id = current_user.id
     if not fecha:
-        fecha = date.today()
+        fecha = hoy_colombia()
+    inicio_utc, fin_utc = rango_utc_del_dia(fecha)
     
     usuario = db.query(Usuario).filter(Usuario.id == usuario_id).first()
     es_admin = usuario and usuario.rol == RolUsuario.ADMINISTRADOR
@@ -61,7 +83,7 @@ def resumen_dia(fecha: date = None, current_user: Usuario = Depends(get_current_
         ).filter(IngresoDia.fecha == fecha, IngresoDia.usuario_id.in_(ids_equipo)).first()
         
         gastos = db.query(GastoDia).filter(
-            func.date(GastoDia.fecha_registro) == fecha,
+            GastoDia.fecha == fecha,
             GastoDia.usuario_id.in_(ids_equipo)
         ).all()
         
@@ -75,7 +97,7 @@ def resumen_dia(fecha: date = None, current_user: Usuario = Depends(get_current_
         
         gastos = db.query(GastoDia).filter(
             GastoDia.usuario_id == usuario_id,
-            func.date(GastoDia.fecha_registro) == fecha
+            GastoDia.fecha == fecha
         ).all()
         
         ingreso_cuotas = ingreso.ingreso_cuotas if ingreso else 0.0
@@ -87,7 +109,8 @@ def resumen_dia(fecha: date = None, current_user: Usuario = Depends(get_current_
     prestamos_hoy = db.query(
         func.coalesce(func.sum(Prestamo.monto_prestado), 0)
     ).filter(
-        func.date(Prestamo.fecha_prestamo) == fecha,
+        Prestamo.fecha_prestamo >= inicio_utc,
+        Prestamo.fecha_prestamo <= fin_utc,
         Prestamo.cliente_id.in_(
             db.query(Cliente.id).filter(Cliente.usuario_id.in_(ids_equipo))
         )
@@ -110,7 +133,7 @@ def resumen_dia(fecha: date = None, current_user: Usuario = Depends(get_current_
 def crear_cierre_dia(fecha: date = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     usuario_id = current_user.id
     if not fecha:
-        fecha = date.today()
+        fecha = hoy_colombia()
     
     # Verificar que el usuario es administrador
     usuario = db.query(Usuario).filter(Usuario.id == usuario_id).first()
@@ -130,7 +153,7 @@ def crear_cierre_dia(fecha: date = None, current_user: Usuario = Depends(get_cur
     ).filter(IngresoDia.fecha == fecha, IngresoDia.usuario_id.in_(ids_equipo)).first()
     
     gastos = db.query(GastoDia).filter(
-        func.date(GastoDia.fecha_registro) == fecha,
+        GastoDia.fecha == fecha,
         GastoDia.usuario_id.in_(ids_equipo)
     ).all()
     
@@ -168,7 +191,7 @@ def crear_cierre_dia(fecha: date = None, current_user: Usuario = Depends(get_cur
 def desactivar_cierre(fecha: date = None, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     usuario_id = current_user.id
     if not fecha:
-        fecha = date.today()
+        fecha = hoy_colombia()
     
     usuario = db.query(Usuario).filter(Usuario.id == usuario_id).first()
     if usuario.rol != RolUsuario.ADMINISTRADOR:

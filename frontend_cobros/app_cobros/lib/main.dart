@@ -4425,7 +4425,7 @@ class _RegistroClienteAnteriorScreenState
   }
 
   void _generarCuotas() {
-    final count = int.tryParse(_cuotasCountController.text) ?? 0;
+    final count = parseMilesTexto(_cuotasCountController.text).toInt();
     if (count <= 0) return;
     final monto = parseMonto(_montoController.text);
     final interes = monto * (_interes / 100);
@@ -4496,7 +4496,7 @@ class _RegistroClienteAnteriorScreenState
         'valor_cuota': parseMonto(c.valorController.text),
         'pagada': c.pagada,
         'valor_pagado': c.pagada ? parseMonto(c.pagadoController.text) : 0.0,
-        'numero_pagos': c.pagada ? (int.tryParse(c.pagosController.text) ?? 1) : 0,
+        'numero_pagos': c.pagada ? (parseMilesTexto(c.pagosController.text).toInt() > 0 ? parseMilesTexto(c.pagosController.text).toInt() : 1) : 0,
         if (c.fechaPago != null)
           'fecha_pago': c.fechaPago!.toIso8601String().split('T')[0],
       }).toList();
@@ -4583,7 +4583,7 @@ class _RegistroClienteAnteriorScreenState
     final monto = parseMonto(_montoController.text);
     final interesCalc = monto * (_interes / 100);
     final totalDeuda = monto + interesCalc;
-    final cuotasCount = int.tryParse(_cuotasCountController.text) ?? 0;
+    final cuotasCount = parseMilesTexto(_cuotasCountController.text).toInt();
 
     return Scaffold(
       appBar: AppBar(
@@ -4783,6 +4783,7 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                   child: TextField(
                     controller: _cuotasCountController,
                     keyboardType: TextInputType.number,
+                    inputFormatters: const [MilesInputFormatter()],
                     decoration: const InputDecoration(
                       labelText: "Número de cuotas",
                       prefixIcon: Icon(Icons.numbers),
@@ -4850,7 +4851,7 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                         TextField(
                           controller: c.valorController,
                           keyboardType: TextInputType.number,
-                          onChanged: (_) => _onMontoChanged(c.valorController),
+                          inputFormatters: const [MilesInputFormatter()],
                           decoration: const InputDecoration(
                             labelText: "Valor de la cuota",
                             isDense: true,
@@ -4861,7 +4862,7 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                           TextField(
                             controller: c.pagadoController,
                             keyboardType: TextInputType.number,
-                            onChanged: (_) => _onMontoChanged(c.pagadoController),
+                            inputFormatters: const [MilesInputFormatter()],
                             decoration: const InputDecoration(
                               labelText: "¿Cuánto pagó?",
                               isDense: true,
@@ -4871,6 +4872,7 @@ Icon(Icons.attach_money, color: Colors.black54, size: 20),
                           TextField(
                             controller: c.pagosController,
                             keyboardType: TextInputType.number,
+                            inputFormatters: const [MilesInputFormatter()],
                             decoration: const InputDecoration(
                               labelText: "¿Cuántos pagos hizo?",
                               isDense: true,
@@ -4942,7 +4944,10 @@ class _CuotaAnteriorState {
     required this.numero,
     required double valorBase,
   })  : valorController = TextEditingController(
-          text: valorBase > 0 ? valorBase.toStringAsFixed(0) : ''),
+          text: valorBase > 0
+              ? formatearMilesTexto(valorBase.toStringAsFixed(0))
+              : '',
+        ),
         pagadoController = TextEditingController(),
         pagosController = TextEditingController(text: '1'),
         pagada = false;
@@ -6351,6 +6356,7 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
                                   content: TextField(
                                     controller: montoController,
                                     keyboardType: TextInputType.number,
+                                    inputFormatters: const [MilesInputFormatter()],
                                     decoration: const InputDecoration(
                                       labelText: 'Monto interés',
                                     ),
@@ -6373,8 +6379,8 @@ class _BuscarClienteScreenState extends State<BuscarClienteScreen> {
                               if (result == true) {
                                 final text = montoController.text.trim();
                                 if (text.isEmpty) return;
-                                final monto = double.tryParse(text);
-                                if (monto == null) {
+                                final monto = parseMilesTexto(text);
+                                if (monto <= 0) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text('Monto inválido'),

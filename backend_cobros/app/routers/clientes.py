@@ -8,11 +8,12 @@ from sqlalchemy.sql import func
 from app.core.access import verificar_acceso_cliente
 from app.core.database import get_db
 from app.core.prestamos import deuda_pendiente, recalcular_deuda_prestamo
-from app.core.rutas import rutas_abiertas_del_usuario
+from app.core.rutas import rutas_abiertas_del_usuario, tiene_ruta_abierta_hoy
 from app.core.security import get_current_user, hash_password, verify_password
 from app.models import *
 from app.schemas import *
-from app.utils.tiempo import hoy_colombia\nfrom app.utils.helpers import (
+from app.utils.tiempo import hoy_colombia, rango_utc_del_dia
+from app.utils.helpers import (
     _coerce_bool,
     calcular_cartulina,
     calcular_fecha_vencimiento,
@@ -118,7 +119,17 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     db_cliente = db.query(Cliente).filter(Cliente.cedula == datos.cedula).first()
     if db_cliente and db_cliente.activo:
         raise HTTPException(status_code=400, detail="Cliente con esta cédula ya existe")
-    
+
+    hoy = hoy_colombia()
+    if not tiene_ruta_abierta_hoy(db, admin, hoy):
+        raise HTTPException(
+            status_code=400,
+            detail="Debes abrir una ruta de cobro hoy antes de generar un crédito.",
+        )
+
+    frec_str = datos.frecuencia.value if hasattr(datos.frecuencia, "value") else str(datos.frecuencia)
+    ruta_cliente = ruta_por_frecuencia(frec_str, datos.dia_cobro)
+
     # Crear cliente
     nuevo_cliente = Cliente(
         nombres=datos.nombres,
@@ -126,7 +137,9 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
         telefono=datos.telefono,
         usuario_id=admin_id,
         trabajador_id=None,
-        dia_cobro=datos.dia_cobro
+        dia_cobro=datos.dia_cobro,
+        frecuencia=frec_str,
+        ruta=ruta_cliente,
     )
     db.add(nuevo_cliente)
     db.commit()
@@ -135,9 +148,12 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     # Crear préstamo
     interes = datos.monto_prestado * (datos.interes_porcentaje / 100)
     total_deuda = datos.monto_prestado + interes
-    valor_cartulina = calcular_cartulina(datos.monto_prestado)
     if hasattr(datos, 'cobrar_cartulina') and not datos.cobrar_cartulina:
         valor_cartulina = 0.0
+    elif getattr(datos, 'valor_cartulina', None) is not None:
+        valor_cartulina = round(max(0.0, float(datos.valor_cartulina)), 2)
+    else:
+        valor_cartulina = calcular_cartulina(datos.monto_prestado)
     valor_cuota = total_deuda / datos.numero_cuotas
     
     nuevo_prestamo = Prestamo(
@@ -148,7 +164,8 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
         deuda_restante=total_deuda,
         interes_porcentaje=datos.interes_porcentaje,
         valor_cartulina=valor_cartulina,
-        frecuencia=datos.frecuencia
+        frecuencia=frec_str,
+        ruta=ruta_cliente,
     )
     db.add(nuevo_prestamo)
     db.commit()
@@ -157,7 +174,7 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     # Crear cuotas
     for i in range(1, datos.numero_cuotas + 1):
         fecha_vencimiento = calcular_fecha_vencimiento(
-            hoy_colombia(), i, datos.frecuencia
+            hoy, i, datos.frecuencia
         )
         cuota = Cuota(
             prestamo_id=nuevo_prestamo.id,
@@ -172,11 +189,11 @@ def registrar_cliente_con_prestamo(datos: ClientePrestamoRegistro, current_user:
     # Registrar ingreso de cartulina
     ingreso = db.query(IngresoDia).filter(
         IngresoDia.usuario_id == admin_id,
-        IngresoDia.fecha == hoy_colombia()
+        IngresoDia.fecha == hoy
     ).first()
     
     if not ingreso:
-        ingreso = IngresoDia(usuario_id=admin_id)
+        ingreso = IngresoDia(usuario_id=admin_id, fecha=hoy)
         db.add(ingreso)
 
     if ingreso.ingreso_cartulinas is None:
@@ -214,13 +231,16 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
     if db_cliente and db_cliente.activo:
         raise HTTPException(status_code=400, detail="Cliente con esta cédula ya existe")
 
+    ruta_cliente = ruta_por_frecuencia(datos.frecuencia, datos.dia_cobro)
     nuevo_cliente = Cliente(
         nombres=datos.nombres,
         cedula=datos.cedula,
         telefono=datos.telefono,
         usuario_id=admin_id,
         trabajador_id=None,
-        dia_cobro=datos.dia_cobro
+        dia_cobro=datos.dia_cobro,
+        frecuencia=datos.frecuencia,
+        ruta=ruta_cliente,
     )
     db.add(nuevo_cliente)
     db.commit()
@@ -243,6 +263,7 @@ def registrar_cliente_anterior(datos: ClienteAnteriorRegistro, current_user: Usu
         interes_porcentaje=datos.interes_porcentaje,
         valor_cartulina=valor_cartulina,
         frecuencia=datos.frecuencia,
+        ruta=ruta_cliente,
         fecha_prestamo=fecha_prestamo,
         pagado=True,
         fecha_finalizacion=datetime.utcnow()
@@ -333,18 +354,31 @@ def clientes_por_ruta(
     usuario = current_user
     claves = []
 
-    if ruta:
-        claves = [ruta]
+    hoy = hoy_colombia()
+    inicio_utc, fin_utc = rango_utc_del_dia(hoy)
+
+    if ruta == "todas" and current_user.rol == RolUsuario.ADMINISTRADOR:
+        query = db.query(Cliente).filter(
+            Cliente.activo == True,
+            Cliente.usuario_id == usuario.id,
+        )
     else:
-        claves = [
-            r.clave
-            for r in rutas_abiertas_del_usuario(db, usuario.id)
-        ]
+        if ruta and ruta != "todas":
+            claves = [ruta]
+        else:
+            claves = [
+                r.clave
+                for r in rutas_abiertas_del_usuario(db, usuario.id, hoy)
+            ]
 
-    if not claves:
-        return []
+        if not claves:
+            return []
 
-    query = db.query(Cliente).filter(Cliente.activo == True, Cliente.ruta.in_(claves))
+        query = db.query(Cliente).filter(
+            Cliente.activo == True,
+            Cliente.usuario_id == (usuario.creado_por if usuario.rol == RolUsuario.TRABAJADOR and usuario.creado_por else usuario.id),
+            Cliente.ruta.in_(claves),
+        )
 
     if frecuencia and frecuencia.lower() != "todas":
         query = query.filter(Cliente.frecuencia == frecuencia.lower())
@@ -402,7 +436,8 @@ def clientes_por_ruta(
             .join(Prestamo, Prestamo.id == PagoCuota.prestamo_id)
             .filter(
                 Prestamo.cliente_id == c.id,
-                func.date(PagoCuota.fecha_pago) == hoy_colombia(),
+                PagoCuota.fecha_pago >= inicio_utc,
+                PagoCuota.fecha_pago <= fin_utc,
             )
             .count()
             > 0

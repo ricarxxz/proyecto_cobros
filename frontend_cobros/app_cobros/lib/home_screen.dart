@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'administrar_clientes_widgets.dart';
 import 'api_client.dart';
 import 'clientes_widgets.dart';
 // Dart admite imports circulares: aquí se reutilizan LoginScreen y las
-// pantallas de cliente anterior / nuevo préstamo que siguen en main.dart.
+// pantallas de cliente anterior que siguen en main.dart.
 import 'main.dart';
 import 'prestamos_widgets.dart';
+import 'remix_ui.dart';
 import 'resumen_widgets.dart';
 import 'rutas_widgets.dart';
 import 'session.dart';
 import 'shell.dart';
 import 'theme.dart';
+import 'tiempo.dart';
 import 'trabajadores_widgets.dart';
 import 'vencidas_widgets.dart';
 import 'widgets.dart';
@@ -33,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   AppSection _seccion = AppSection.clientes;
   AppTab _tab = AppTab.clientes;
   int _vencidas = 0;
+  List<String> _rutasAsignadas = const [];
 
   bool get _esAdmin => SessionGlobal.rol == 'administrador';
 
@@ -40,6 +44,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _cargarVencidas();
+    if (!_esAdmin) _cargarRutasAsignadas();
+  }
+
+  Future<void> _cargarRutasAsignadas() async {
+    try {
+      final resp = await apiGet(
+        Uri.parse('$apiBaseUrl/api/rutas/estado-cobro?fecha=${fechaIsoColombia()}'),
+      );
+      if (!mounted || resp.statusCode != 200) return;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final lista = (data['rutas'] as List?) ?? [];
+      setState(() {
+        _rutasAsignadas = lista
+            .map((r) => '${(r as Map)['nombre'] ?? r['clave'] ?? ''}')
+            .where((s) => s.isNotEmpty)
+            .toList();
+      });
+    } catch (_) {}
   }
 
   Future<void> _cargarVencidas() async {
@@ -77,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
       userRole: SessionGlobal.rol ?? '',
       userEmail: SessionGlobal.email,
       esAdmin: _esAdmin,
+      rutasAsignadas: _rutasAsignadas,
       section: _seccion,
       tab: _tab,
       vencidasCount: _vencidas,
@@ -84,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onSelectTab: _irTab,
       onRefresh: () {
         _cargarVencidas();
+        if (!_esAdmin) _cargarRutasAsignadas();
         setState(() {});
       },
       onAbrirCliente: () => Navigator.of(context).push(
@@ -92,15 +116,6 @@ class _HomeScreenState extends State<HomeScreen> {
       onAdministrarClientes: () => _irSeccion(AppSection.administrarClientes),
       onAbrirClienteAnterior: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const RegistroClienteAnteriorScreen()),
-      ),
-      onNuevoPrestamo: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const NuevoPrestamoScreen()),
-      ),
-      onRegistrarTrabajador: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const RegistroTrabajadorScreen()),
-      ),
-      onAdministrarTrabajadores: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const GestionTrabajadoresScreen()),
       ),
       onPerfil: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const PerfilScreen()),
@@ -177,9 +192,12 @@ class _RegistroClienteDosPasosScreenState
   final _cartulinaCtrl = TextEditingController(text: '0');
 
   String _frecuencia = 'semanal';
-  String _dia = 'lunes';
+  String _dia = diaClaveColombia();
   bool _cobrarCartulina = true;
+  bool _cartulinaEditadaManual = false;
   bool _cargando = false;
+  bool _verificandoRuta = true;
+  bool _tieneRutaAbierta = false;
   int _paso = 1;
   int? _clienteId;
 
@@ -189,6 +207,36 @@ class _RegistroClienteDosPasosScreenState
     'quincenal': 'Quincenal',
     'mensual': 'Mensual',
   };
+
+  @override
+  void initState() {
+    super.initState();
+    _revisarRutaAbierta();
+  }
+
+  Future<void> _revisarRutaAbierta() async {
+    try {
+      final resp = await apiGet(
+        Uri.parse('$apiBaseUrl/api/rutas/estado-cobro?fecha=${fechaIsoColombia()}'),
+      );
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        setState(() {
+          _tieneRutaAbierta =
+              data['tiene_ruta_abierta'] == true || data['puede_cobrar'] == true;
+          _verificandoRuta = false;
+        });
+        return;
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _tieneRutaAbierta = false;
+        _verificandoRuta = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -215,12 +263,19 @@ class _RegistroClienteDosPasosScreenState
     );
   }
 
-  double get _monto =>
-      double.tryParse(_montoCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+  double get _monto => parseMilesTexto(_montoCtrl.text);
 
   double get _cartulinaSugerida {
     if (!_cobrarCartulina || _monto <= 0) return 0;
     return ((_monto * 0.05) / 1000).ceil() * 1000;
+  }
+
+  double get _cartulinaFinal {
+    if (!_cobrarCartulina) return 0;
+    if (_cartulinaEditadaManual) {
+      return parseMilesTexto(_cartulinaCtrl.text);
+    }
+    return _cartulinaSugerida;
   }
 
   double get _total =>
@@ -250,10 +305,15 @@ class _RegistroClienteDosPasosScreenState
       if (!mounted) return;
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
+        await _revisarRutaAbierta();
+        if (!mounted) return;
         setState(() {
           _clienteId = data['cliente_id'] as int;
           _paso = 2;
-          _cartulinaCtrl.text = _cartulinaSugerida.toStringAsFixed(0);
+          _cartulinaEditadaManual = false;
+          _cartulinaCtrl.text = formatearMilesTexto(
+            _cartulinaSugerida.toStringAsFixed(0),
+          );
         });
       } else {
         final error = jsonDecode(resp.body);
@@ -268,6 +328,13 @@ class _RegistroClienteDosPasosScreenState
 
   Future<void> _guardarPrestamo() async {
     if (_clienteId == null) return;
+    if (!_tieneRutaAbierta) {
+      _aviso(
+        'Debes abrir una ruta de cobro hoy en "Rutas: Abrir y Cerrar" antes de generar un crédito.',
+        error: true,
+      );
+      return;
+    }
     final monto = _monto;
     if (monto <= 0) {
       _aviso('Ingresa el monto a prestar.', error: true);
@@ -282,9 +349,10 @@ class _RegistroClienteDosPasosScreenState
           'cliente_id': _clienteId,
           'monto_prestado': monto,
           'interes_porcentaje': double.tryParse(_interesCtrl.text) ?? 20,
-          'numero_cuotas': int.tryParse(_cuotasCtrl.text) ?? 1,
+          'numero_cuotas': math.max(1, parseMilesTexto(_cuotasCtrl.text).toInt()),
           'frecuencia': _frecuencia,
           'cobrar_cartulina': _cobrarCartulina,
+          if (_cobrarCartulina) 'valor_cartulina': _cartulinaFinal,
         }),
       );
       if (!mounted) return;
@@ -431,10 +499,38 @@ class _RegistroClienteDosPasosScreenState
   }
 
   Widget _pasoPrestamo() {
-    final cuotas = int.tryParse(_cuotasCtrl.text) ?? 1;
+    final cuotas = math.max(1, parseMilesTexto(_cuotasCtrl.text).toInt());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!_verificandoRuta && !_tieneRutaAbierta) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_clock, size: 18, color: Color(0xFFDC2626)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Debes abrir una ruta de cobro en "Rutas: Abrir y Cerrar" antes de generar un crédito o cobrar cartulina.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF991B1B),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -468,7 +564,13 @@ class _RegistroClienteDosPasosScreenState
           ),
         ),
         const SizedBox(height: 16),
-        _campo(_montoCtrl, 'Monto a prestar', Icons.attach_money, numerico: true),
+        _campo(
+          _montoCtrl,
+          'Monto a prestar',
+          Icons.attach_money,
+          numerico: true,
+          conMiles: true,
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -487,6 +589,7 @@ class _RegistroClienteDosPasosScreenState
                 'Nº de cuotas',
                 Icons.numbers,
                 numerico: true,
+                conMiles: true,
               ),
             ),
           ],
@@ -496,7 +599,9 @@ class _RegistroClienteDosPasosScreenState
           value: _cobrarCartulina,
           onChanged: (v) => setState(() {
             _cobrarCartulina = v;
-            _cartulinaCtrl.text = _cartulinaSugerida.toStringAsFixed(0);
+            _cartulinaCtrl.text = formatearMilesTexto(
+              _cartulinaSugerida.toStringAsFixed(0),
+            );
           }),
           title: const Text(
             'Cobrar cartulina',
@@ -509,11 +614,18 @@ class _RegistroClienteDosPasosScreenState
           contentPadding: EdgeInsets.zero,
         ),
         if (_cobrarCartulina)
-          _campo(
-            _cartulinaCtrl,
-            'Valor de la cartulina',
-            Icons.receipt_outlined,
-            numerico: true,
+          TextField(
+            controller: _cartulinaCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: const [MilesInputFormatter()],
+            onChanged: (_) {
+              _cartulinaEditadaManual = true;
+              setState(() {});
+            },
+            decoration: remixInput(
+              label: 'Valor de la cartulina',
+              icon: Icons.receipt_outlined,
+            ),
           ),
         const SizedBox(height: 14),
         Container(
@@ -530,8 +642,12 @@ class _RegistroClienteDosPasosScreenState
                 formatoMonto(cuotas > 0 ? _total / cuotas : 0),
               ),
               _filaResumen(
+                'Cartulina descontada',
+                _cobrarCartulina ? '-${formatoMonto(_cartulinaFinal)}' : '\$0',
+              ),
+              _filaResumen(
                 'Se entrega al cliente',
-                formatoMonto(_monto - _cartulinaSugerida),
+                formatoMonto(_monto - _cartulinaFinal),
               ),
             ],
           ),
@@ -542,7 +658,7 @@ class _RegistroClienteDosPasosScreenState
             backgroundColor: AppColors.verde,
             minimumSize: const Size(0, 50),
           ),
-          onPressed: _cargando ? null : _guardarPrestamo,
+          onPressed: (_cargando || !_tieneRutaAbierta) ? null : _guardarPrestamo,
           icon: _cargando
               ? const SizedBox(
                   width: 18,
@@ -592,16 +708,25 @@ class _RegistroClienteDosPasosScreenState
     String etiqueta,
     IconData icono, {
     bool numerico = false,
+    bool conMiles = false,
   }) {
     return TextField(
       controller: controller,
       keyboardType: numerico
           ? const TextInputType.numberWithOptions(decimal: true)
           : TextInputType.text,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        labelText: etiqueta,
-        prefixIcon: Icon(icono),
+      inputFormatters: conMiles ? const [MilesInputFormatter()] : null,
+      onChanged: (_) {
+        if (controller == _montoCtrl && !_cartulinaEditadaManual) {
+          _cartulinaCtrl.text = formatearMilesTexto(
+            _cartulinaSugerida.toStringAsFixed(0),
+          );
+        }
+        setState(() {});
+      },
+      decoration: remixInput(
+        label: etiqueta,
+        icon: icono,
       ),
     );
   }
