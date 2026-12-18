@@ -457,10 +457,11 @@ def clientes_por_ruta(
                 > 0
         )
 
-        # Filtrar por fecha: si no ha pagado hoy, solo mostrar si le toca hoy exacto.
+        # Para trabajadores, filtrar por fecha: si no ha pagado hoy, solo mostrar si le toca hoy exacto.
         # Los vencidos de días anteriores van en la pestaña de Vencidas, y los de
         # próximas semanas (ej. martes 22) aparecerán cuando llegue su fecha.
-        if not pagado_hoy:
+        # El administrador ve todos los clientes de la ruta/día seleccionado aunque no les toque pagar ese día.
+        if current_user.rol != RolUsuario.ADMINISTRADOR and not pagado_hoy:
             if proxima is None or proxima["vencimiento"] is None:
                 continue
             venc = proxima["vencimiento"]
