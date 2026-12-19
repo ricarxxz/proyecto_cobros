@@ -853,7 +853,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           _paso = 1;
         });
         _iniciarEsperaReenvio();
-        _mostrar('Si el correo está registrado, recibirás un código.');
+        _mostrar('Código de recuperación enviado a tu correo.');
       } else {
         _mostrar(
           _detalleError(response.body, 'No se pudo enviar el código'),
@@ -942,7 +942,10 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: Scaffold(
       appBar: AppBar(title: const Text('Recuperar contraseña')),
       body: SafeArea(
         child: Center(
@@ -962,7 +965,9 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   Text(
                     _paso == 0
                         ? '¿Olvidaste tu contraseña?'
-                        : 'Revisa tu correo',
+                        : _paso == 1
+                            ? 'Ingresa el código'
+                            : 'Nueva contraseña',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 22,
@@ -973,8 +978,10 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   Text(
                     _paso == 0
                         ? 'Escribe tu correo y te enviaremos un código de 6 dígitos.'
-                        : 'Enviamos un código a $_email. Ingrésalo junto con tu nueva contraseña. '
-                            'Si no lo ves, revisa la carpeta de spam. Solo es válido el último código recibido.',
+                        : _paso == 1
+                            ? 'Enviamos un código a $_email. Ingrésalo para continuar. '
+                                'Si no lo ves, revisa la carpeta de spam. Solo es válido el último código recibido.'
+                            : 'Crea una nueva contraseña para tu cuenta ($_email).',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,
@@ -984,7 +991,11 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
                   const SizedBox(height: 20),
                   RemixCard(
                     padding: const EdgeInsets.all(20),
-                    child: _paso == 0 ? _buildPasoEmail() : _buildPasoReset(),
+                    child: _paso == 0
+                        ? _buildPasoEmail()
+                        : _paso == 1
+                            ? _buildPasoCodigo()
+                            : _buildPasoNuevaPassword(),
                   ),
                 ],
               ),
@@ -992,6 +1003,7 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -1042,7 +1054,16 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
     );
   }
 
-  Widget _buildPasoReset() {
+  void _avanzarANuevaPassword() {
+    final codigo = _codigoController.text.trim();
+    if (codigo.length != 6) {
+      _mostrar('El código debe tener 6 dígitos', error: true);
+      return;
+    }
+    setState(() => _paso = 2);
+  }
+
+  Widget _buildPasoCodigo() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1052,6 +1073,8 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           maxLength: 6,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           textAlign: TextAlign.center,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _avanzarANuevaPassword(),
           style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w700,
@@ -1063,7 +1086,64 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
             counterText: '',
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 52,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: RemixColors.azulLogin,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            onPressed: _avanzarANuevaPassword,
+            icon: const Icon(Icons.arrow_forward_rounded),
+            label: const Text('Siguiente'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            TextButton(
+              onPressed: (_enviando || _segundosReenvio > 0)
+                  ? null
+                  : _enviarCodigo,
+              child: Text(
+                _segundosReenvio > 0
+                    ? 'Reenviar en ${_segundosReenvio}s'
+                    : 'Reenviar código',
+              ),
+            ),
+            TextButton(
+              onPressed: _isLoading
+                  ? null
+                  : () async {
+                      await _limpiarRecuperacion();
+                      if (!mounted) return;
+                      setState(() {
+                        _paso = 0;
+                        _email = '';
+                        _emailController.clear();
+                        _codigoController.clear();
+                        _passwordController.clear();
+                        _password2Controller.clear();
+                      });
+                    },
+              child: const Text('Usar otro correo'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPasoNuevaPassword() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         TextField(
           controller: _passwordController,
           obscureText: _obscure,
@@ -1123,37 +1203,9 @@ class _RecuperarPasswordScreenState extends State<RecuperarPasswordScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            TextButton(
-              onPressed: (_enviando || _segundosReenvio > 0)
-                  ? null
-                  : _enviarCodigo,
-              child: Text(
-                _segundosReenvio > 0
-                    ? 'Reenviar en ${_segundosReenvio}s'
-                    : 'Reenviar código',
-              ),
-            ),
-            TextButton(
-              onPressed: _isLoading
-                  ? null
-                  : () async {
-                      await _limpiarRecuperacion();
-                      if (!mounted) return;
-                      setState(() {
-                        _paso = 0;
-                        _email = '';
-                        _emailController.clear();
-                        _codigoController.clear();
-                        _passwordController.clear();
-                        _password2Controller.clear();
-                      });
-                    },
-              child: const Text('Usar otro correo'),
-            ),
-          ],
+        TextButton(
+          onPressed: _isLoading ? null : () => setState(() => _paso = 1),
+          child: const Text('Volver al código'),
         ),
       ],
     );
@@ -2430,7 +2482,10 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: Scaffold(
       appBar: AppBar(
         title: Text("Bienvenido, " + (SessionGlobal.nombreUsuario ?? '')),
         backgroundColor: Colors.blueAccent,
@@ -3044,6 +3099,7 @@ class _MenuPrincipalState extends State<MenuPrincipal> {
                 ),
               ],
             ),
+      ),
     );
   }
 }

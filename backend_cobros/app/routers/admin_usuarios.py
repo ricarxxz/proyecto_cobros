@@ -20,8 +20,9 @@ def registrar_trabajador(usuario: UsuarioRegistro, current_user: Usuario = Depen
     if not admin or admin.rol != RolUsuario.ADMINISTRADOR:
         raise HTTPException(status_code=403, detail="Solo administradores pueden registrar trabajadores")
     
+    email_norm = (usuario.email or "").strip().lower()
     # Verificar si el email ya existe
-    db_usuario = db.query(Usuario).filter(Usuario.email == usuario.email).first()
+    db_usuario = db.query(Usuario).filter(func.lower(Usuario.email) == email_norm).first()
     if db_usuario:
         raise HTTPException(status_code=400, detail="El email ya está registrado")
     
@@ -31,7 +32,7 @@ def registrar_trabajador(usuario: UsuarioRegistro, current_user: Usuario = Depen
         rol_val = RolUsuario.TRABAJADOR.value
     nuevo_trabajador = Usuario(
         nombre=usuario.nombres,
-        email=usuario.email,
+        email=email_norm,
         telefono=usuario.telefono,
         password_hash=hash_password(usuario.password),
         rol=rol_val,

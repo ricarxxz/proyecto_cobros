@@ -49,11 +49,15 @@ def registro_usuario(usuario: UsuarioRegistro, db: Session = Depends(get_db)):
     usuarios_existentes = db.query(Usuario).count()
     desarrolladores = db.query(Usuario).filter(Usuario.rol == RolUsuario.DESARROLLADOR).count()
 
+    email_norm = _normalizar_email(usuario.email)
     # Verificar si el email ya existe en usuarios o solicitudes
-    db_usuario = db.query(Usuario).filter(Usuario.email == usuario.email).first()
+    db_usuario = db.query(Usuario).filter(func.lower(Usuario.email) == email_norm).first()
     if db_usuario:
         raise HTTPException(status_code=400, detail="El email ya está registrado")
-    solicitud_existente = db.query(SolicitudRegistro).filter(SolicitudRegistro.email == usuario.email, SolicitudRegistro.estado == "pendiente").first()
+    solicitud_existente = db.query(SolicitudRegistro).filter(
+        func.lower(SolicitudRegistro.email) == email_norm,
+        SolicitudRegistro.estado == "pendiente",
+    ).first()
     if solicitud_existente:
         raise HTTPException(status_code=400, detail="Ya hay una solicitud pendiente con este email")
 
@@ -61,7 +65,7 @@ def registro_usuario(usuario: UsuarioRegistro, db: Session = Depends(get_db)):
     if usuarios_existentes == 0:
         nuevo_usuario = Usuario(
             nombre=usuario.nombres,
-            email=usuario.email,
+            email=email_norm,
             password_hash=hash_password(usuario.password),
             rol=RolUsuario.ADMINISTRADOR
         )
@@ -128,19 +132,19 @@ def forgot_password(
 ):
     respuesta = {
         "status": "success",
-        "mensaje": (
-            "Si el correo está registrado, recibirás un código de recuperación. "
-            "Si ya solicitaste uno, revisa tu correo: solo se envía el más reciente."
-        ),
+        "mensaje": "Código de recuperación enviado a tu correo.",
     }
 
     email = _normalizar_email(datos.email)
     if not email:
-        return respuesta
+        raise HTTPException(status_code=400, detail="Ingresa un correo válido")
 
     usuario = db.query(Usuario).filter(func.lower(Usuario.email) == email).first()
     if not usuario or not usuario.activo:
-        return respuesta
+        raise HTTPException(
+            status_code=404,
+            detail="Este correo no está registrado en el sistema",
+        )
 
     ahora = datetime.utcnow()
 
