@@ -314,6 +314,20 @@ def eliminar_cliente_admin(cliente_id: int, current_user: Usuario = Depends(get_
     prestamos = db.query(Prestamo).filter(Prestamo.cliente_id == cliente.id).all()
     prestamo_ids = [p.id for p in prestamos]
 
+    # Verificar que no tenga préstamos activos (cuotas pendientes por pagar)
+    if prestamo_ids:
+        tiene_cuotas_pendientes = (
+            db.query(Cuota)
+            .filter(Cuota.prestamo_id.in_(prestamo_ids), Cuota.pagada == False)
+            .first()
+            is not None
+        )
+        if tiene_cuotas_pendientes:
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede eliminar un cliente que tiene préstamos activos",
+            )
+
     # Eliminar pagos de las cuotas
     if prestamo_ids:
         db.query(PagoCuota).filter(PagoCuota.prestamo_id.in_(prestamo_ids)).delete(synchronize_session=False)

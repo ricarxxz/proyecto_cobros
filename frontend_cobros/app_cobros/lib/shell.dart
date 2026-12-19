@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_updater.dart';
+import 'session.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -69,6 +71,14 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _drawerAbierto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) verificarActualizacionApp(context);
+    });
+  }
 
   String get _titulo {
     switch (widget.section) {
@@ -269,15 +279,19 @@ class _AppShellState extends State<AppShell> {
             ),
           ];
 
+    final topPad = MediaQuery.of(context).padding.top;
+    final avatarUrl = (widget.userAvatarUrl != null && widget.userAvatarUrl!.isNotEmpty)
+        ? widget.userAvatarUrl
+        : SessionGlobal.avatarUrl;
+
     return Material(
       color: Colors.white,
-      child: SafeArea(
-        child: Column(
+      child: Column(
           children: [
             Container(
               width: double.infinity,
               color: AppColors.drawerHeader,
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              padding: EdgeInsets.fromLTRB(20, 20 + topPad, 20, 16),
               child: InkWell(
                 onTap: () {
                   setState(() => _drawerAbierto = false);
@@ -293,11 +307,10 @@ class _AppShellState extends State<AppShell> {
                           radius: 28,
                           backgroundColor: Colors.white,
                           foregroundColor: AppColors.drawerHeader,
-                          child: widget.userAvatarUrl != null &&
-                                  widget.userAvatarUrl!.isNotEmpty
+                          child: avatarUrl != null && avatarUrl.isNotEmpty
                               ? ClipOval(
                                   child: Image.network(
-                                    widget.userAvatarUrl!,
+                                    avatarUrl,
                                     width: 56,
                                     height: 56,
                                     fit: BoxFit.cover,
@@ -413,7 +426,6 @@ class _AppShellState extends State<AppShell> {
             ),
           ],
         ),
-      ),
     );
   }
 

@@ -3915,6 +3915,17 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            tooltip: 'Eliminar cliente',
+            onPressed: () async {
+              Navigator.pop(context);
+              await _confirmarEliminarCliente(
+                cliente['id'],
+                cliente['nombres'] ?? '',
+              );
+            },
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar'),
@@ -3934,6 +3945,58 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmarEliminarCliente(int id, String nombre) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar cliente'),
+        content: Text(
+          '¿Seguro que deseas eliminar a "$nombre"? Solo se pueden eliminar clientes sin préstamos activos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    try {
+      final response = await apiPost(
+        Uri.parse('$apiBaseUrl/api/admin/eliminar-cliente?cliente_id=$id'),
+        headers: {'Content-Type': 'application/json'},
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cliente eliminado correctamente')),
+        );
+        _cargarClientes();
+      } else {
+        final error = jsonDecode(response.body);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error['detail'] ?? 'No se pudo eliminar el cliente'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error de conexión: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _editarCliente(

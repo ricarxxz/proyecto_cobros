@@ -775,9 +775,40 @@ class _PerfilScreenState extends State<PerfilScreen> {
         _nombreCtrl.text = '${p['nombre'] ?? ''}';
         _telefonoCtrl.text = '${p['telefono'] ?? ''}';
         _avatarUrl = p['avatar_url'] as String?;
+        SessionGlobal.avatarUrl = _avatarUrl;
       }
     } catch (_) {}
     if (mounted) setState(() => _cargando = false);
+  }
+
+  void _verFotoEnGrande() {
+    if (_avatarUrl == null || _avatarUrl!.isEmpty) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          alignment: Alignment.topRight,
+          children: [
+            InteractiveViewer(
+              child: Image.network(
+                _avatarUrl!,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Icon(Icons.broken_image, color: Colors.white, size: 48),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, color: Colors.white),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _subirFoto() async {
@@ -938,15 +969,18 @@ class _PerfilScreenState extends State<PerfilScreen> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 28,
-                        backgroundColor: AppColors.drawerHeader.withValues(alpha: 0.12),
-                        backgroundImage: (_avatarUrl != null && _avatarUrl!.isNotEmpty)
-                            ? NetworkImage(_avatarUrl!)
-                            : null,
-                        child: (_avatarUrl == null || _avatarUrl!.isEmpty)
-                            ? const Icon(Icons.person, size: 28, color: AppColors.drawerHeader)
-                            : null,
+                      GestureDetector(
+                        onTap: _verFotoEnGrande,
+                        child: CircleAvatar(
+                          radius: 28,
+                          backgroundColor: AppColors.drawerHeader.withValues(alpha: 0.12),
+                          backgroundImage: (_avatarUrl != null && _avatarUrl!.isNotEmpty)
+                              ? NetworkImage(_avatarUrl!)
+                              : null,
+                          child: (_avatarUrl == null || _avatarUrl!.isEmpty)
+                              ? const Icon(Icons.person, size: 28, color: AppColors.drawerHeader)
+                              : null,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

@@ -70,10 +70,48 @@ def create_app() -> FastAPI:
     for module in _ROUTERS:
         api.include_router(module.router)
 
+    import json
     import os
+    from fastapi import File, Form, HTTPException, Request, UploadFile
     from fastapi.staticfiles import StaticFiles
     os.makedirs("uploads/avatars", exist_ok=True)
+    os.makedirs("uploads/apk", exist_ok=True)
     api.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
+    @api.get("/api/app/version")
+    def obtener_version_app():
+        ruta = os.path.join("uploads", "apk", "version.json")
+        if not os.path.exists(ruta):
+            return {"version_code": 0, "version_name": "0.0.0", "apk_url": "", "notas": ""}
+        with open(ruta, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    @api.post("/api/app/subir-apk")
+    def subir_apk(
+        request: Request,
+        version_code: int = Form(...),
+        version_name: str = Form(...),
+        notas: str = Form(""),
+        clave: str = Form(""),
+        archivo: UploadFile = File(...),
+    ):
+        deploy_key = os.getenv("APK_DEPLOY_KEY", "cobros_deploy_2026")
+        if clave != deploy_key:
+            raise HTTPException(status_code=403, detail="Clave de despliegue inválida")
+        os.makedirs("uploads/apk", exist_ok=True)
+        ruta_apk = os.path.join("uploads", "apk", "app-release.apk")
+        with open(ruta_apk, "wb") as f:
+            f.write(archivo.file.read())
+        base = str(request.base_url).rstrip("/")
+        info = {
+            "version_code": version_code,
+            "version_name": version_name,
+            "apk_url": f"{base}/uploads/apk/app-release.apk",
+            "notas": notas,
+        }
+        with open(os.path.join("uploads", "apk", "version.json"), "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, indent=2)
+        return {"status": "success", **info}
 
     @api.get("/")
     @api.head("/")
