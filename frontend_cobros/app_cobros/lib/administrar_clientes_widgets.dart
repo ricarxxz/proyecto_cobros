@@ -1786,13 +1786,24 @@ class _AdministrarClientesScreenState extends State<AdministrarClientesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Editar información del cliente',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: RemixColors.texto,
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Editar información del cliente',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: RemixColors.texto,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete_outline, color: AppColors.rojo),
+                tooltip: 'Eliminar cliente',
+                onPressed: _guardandoEdit ? null : _confirmarEliminarCliente,
+              ),
+            ],
           ),
           const SizedBox(height: 2),
           const Text(
@@ -1966,6 +1977,63 @@ class _AdministrarClientesScreenState extends State<AdministrarClientesScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmarEliminarCliente() async {
+    final id = _clienteSeleccionadoId;
+    if (id == null) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar cliente'),
+        content: const Text(
+          '¿Seguro que deseas eliminar este cliente? Solo se pueden eliminar clientes sin préstamos activos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.rojo),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    try {
+      final resp = await apiPost(
+        Uri.parse('$apiBaseUrl/api/admin/eliminar-cliente?cliente_id=$id'),
+        headers: {'Content-Type': 'application/json'},
+      );
+      if (!mounted) return;
+      if (resp.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cliente eliminado correctamente')),
+        );
+        setState(() {
+          _clienteSeleccionadoId = null;
+        });
+        _cargar();
+      } else {
+        String msg = 'No se pudo eliminar el cliente';
+        try {
+          msg = jsonDecode(resp.body)['detail'] ?? msg;
+        } catch (_) {}
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: AppColors.rojo),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error de conexión: $e')),
+        );
+      }
+    }
   }
 
   Widget _vistaHistorial(
