@@ -14,6 +14,7 @@ dependencies:
   shared_preferences: ^2.5.5
   local_auth: ^2.3.0
   flutter_secure_storage: ^9.2.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:

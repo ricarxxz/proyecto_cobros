@@ -70,6 +70,11 @@ def create_app() -> FastAPI:
     for module in _ROUTERS:
         api.include_router(module.router)
 
+    import os
+    from fastapi.staticfiles import StaticFiles
+    os.makedirs("uploads/avatars", exist_ok=True)
+    api.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
     @api.get("/")
     @api.head("/")
     def inicio():

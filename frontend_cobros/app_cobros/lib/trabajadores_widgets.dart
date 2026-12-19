@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 import 'dart:convert';
 
@@ -743,10 +745,11 @@ class PerfilScreen extends StatefulWidget {
 class _PerfilScreenState extends State<PerfilScreen> {
   final _nombreCtrl = TextEditingController();
   final _telefonoCtrl = TextEditingController();
-  final _avatarCtrl = TextEditingController();
   final _actualCtrl = TextEditingController();
   final _nuevaCtrl = TextEditingController();
   bool _cargando = true;
+  bool _subiendoFoto = false;
+  String? _avatarUrl;
 
   @override
   void initState() {
@@ -758,7 +761,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
   void dispose() {
     _nombreCtrl.dispose();
     _telefonoCtrl.dispose();
-    _avatarCtrl.dispose();
     _actualCtrl.dispose();
     _nuevaCtrl.dispose();
     super.dispose();
@@ -772,10 +774,66 @@ class _PerfilScreenState extends State<PerfilScreen> {
         final p = jsonDecode(resp.body);
         _nombreCtrl.text = '${p['nombre'] ?? ''}';
         _telefonoCtrl.text = '${p['telefono'] ?? ''}';
-        _avatarCtrl.text = '${p['avatar_url'] ?? ''}';
+        _avatarUrl = p['avatar_url'] as String?;
       }
     } catch (_) {}
     if (mounted) setState(() => _cargando = false);
+  }
+
+  Future<void> _subirFoto() async {
+    final picker = ImagePicker();
+    final xfile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 800,
+      imageQuality: 85,
+    );
+    if (xfile == null) return;
+
+    setState(() => _subiendoFoto = true);
+    try {
+      final req = http.MultipartRequest(
+        'POST',
+        Uri.parse('$apiBaseUrl/api/usuarios/perfil/avatar'),
+      );
+      if (ApiSession.token != null && ApiSession.token!.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer ${ApiSession.token}';
+      }
+      final bytes = await xfile.readAsBytes();
+      req.files.add(
+        http.MultipartFile.fromBytes('archivo', bytes, filename: xfile.name),
+      );
+      final streamed = await req.send();
+      final body = await streamed.stream.bytesToString();
+      if (!mounted) return;
+      if (streamed.statusCode == 200) {
+        final data = jsonDecode(body);
+        final url = data['avatar_url'] as String?;
+        setState(() => _avatarUrl = url);
+        SessionGlobal.avatarUrl = url;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto de perfil actualizada')),
+        );
+      } else {
+        String msg = 'No se pudo subir la foto';
+        try {
+          msg = jsonDecode(body)['detail'] ?? msg;
+        } catch (_) {}
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: AppColors.rojo),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al subir foto: $e'),
+            backgroundColor: AppColors.rojo,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoFoto = false);
+    }
   }
 
   Future<void> _guardar() async {
@@ -786,7 +844,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
         body: jsonEncode({
           'nombre': _nombreCtrl.text.trim(),
           'telefono': _telefonoCtrl.text.trim(),
-          'avatar_url': _avatarCtrl.text.trim(),
         }),
       );
       if (!mounted) return;
@@ -879,6 +936,35 @@ class _PerfilScreenState extends State<PerfilScreen> {
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                   const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 28,
+                        backgroundColor: AppColors.drawerHeader.withValues(alpha: 0.12),
+                        backgroundImage: (_avatarUrl != null && _avatarUrl!.isNotEmpty)
+                            ? NetworkImage(_avatarUrl!)
+                            : null,
+                        child: (_avatarUrl == null || _avatarUrl!.isEmpty)
+                            ? const Icon(Icons.person, size: 28, color: AppColors.drawerHeader)
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _subiendoFoto ? null : _subirFoto,
+                          icon: _subiendoFoto
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.photo_camera_outlined),
+                          label: Text(_subiendoFoto ? 'Subiendo...' : 'Cambiar foto de perfil'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _nombreCtrl,
                     decoration: remixInput(
@@ -893,14 +979,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
                     decoration: remixInput(
                       label: 'Teléfono / WhatsApp',
                       icon: Icons.phone_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _avatarCtrl,
-                    decoration: remixInput(
-                      label: 'URL de la foto (opcional)',
-                      icon: Icons.image_outlined,
                     ),
                   ),
                   const SizedBox(height: 14),

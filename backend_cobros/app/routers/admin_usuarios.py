@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
@@ -285,6 +285,39 @@ def actualizar_perfil(
             "rol": current_user.rol,
         },
     }
+
+
+@router.post("/api/usuarios/perfil/avatar")
+def subir_avatar_perfil(
+    request: Request,
+    archivo: UploadFile = File(...),
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Sube una imagen de perfil y actualiza avatar_url del usuario."""
+    import os
+    import uuid
+
+    ext = os.path.splitext(archivo.filename or "")[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        raise HTTPException(status_code=400, detail="Formato no permitido. Usa JPG, PNG o WEBP")
+
+    os.makedirs("uploads/avatars", exist_ok=True)
+    nombre_archivo = f"{current_user.id}_{uuid.uuid4().hex}{ext}"
+    ruta_archivo = os.path.join("uploads", "avatars", nombre_archivo)
+
+    contenido = archivo.file.read()
+    if len(contenido) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="La imagen no puede superar los 5 MB")
+
+    with open(ruta_archivo, "wb") as f:
+        f.write(contenido)
+
+    base = str(request.base_url).rstrip("/")
+    avatar_url = f"{base}/uploads/avatars/{nombre_archivo}"
+    current_user.avatar_url = avatar_url
+    db.commit()
+    return {"status": "success", "avatar_url": avatar_url}
 
 
 @router.post("/api/usuarios/cambiar-password")

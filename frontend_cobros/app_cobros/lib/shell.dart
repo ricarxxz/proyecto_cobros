@@ -168,9 +168,10 @@ class _AppShellState extends State<AppShell> {
 
   Widget _barraSuperior() {
     final esRutas = widget.section == AppSection.rutas;
+    final topPad = MediaQuery.of(context).padding.top;
     return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 56 + topPad,
+      padding: EdgeInsets.fromLTRB(8, topPad, 8, 0),
       color: esRutas ? AppColors.headerRutas : AppColors.header,
       child: Row(
         children: [
