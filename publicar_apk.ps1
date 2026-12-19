@@ -1,6 +1,6 @@
 param(
     [string]$Notas = "Mejoras y correcciones",
-    [string]$ApiUrl = "https://cobros-app-backend-c0c9.onrender.com",
+    [string]$ApiUrl = "https://proyecto-cobros.onrender.com",
     [string]$Clave = "cobros_deploy_2026"
 )
 
