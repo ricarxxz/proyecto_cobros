@@ -1295,10 +1295,6 @@ class _RegistroUsuarioScreenState extends State<RegistroUsuarioScreen> {
         }
         Navigator.pop(context);
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error en registro')),
@@ -3183,10 +3179,6 @@ class _RegistroTrabajadorScreenState extends State<RegistroTrabajadorScreen> {
         _emailController.clear();
         _passwordController.clear();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error en registro')),
@@ -3353,10 +3345,6 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
         );
         _cargarDatos();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error al asignar día')),
@@ -3385,10 +3373,6 @@ class _AsignarDiasScreenState extends State<AsignarDiasScreen> {
         ).showSnackBar(const SnackBar(content: Text("Asignación eliminada")));
         _cargarDatos();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error al desasignar')),
@@ -3590,10 +3574,6 @@ class _GestionTrabajadoresScreenState extends State<GestionTrabajadoresScreen> {
         ).showSnackBar(const SnackBar(content: Text('Trabajador desactivado')));
         _cargarTrabajadores();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3682,10 +3662,6 @@ class _GestionTrabajadoresScreenState extends State<GestionTrabajadoresScreen> {
         ).showSnackBar(const SnackBar(content: Text('Trabajador actualizado')));
         _cargarTrabajadores();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3847,10 +3823,6 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
         ).showSnackBar(const SnackBar(content: Text('Cliente eliminado permanentemente')));
         _cargarClientes();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -4026,10 +3998,6 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
         );
         _cargarClientes();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -4071,10 +4039,6 @@ class _GestionClientesScreenState extends State<GestionClientesScreen> {
         ).showSnackBar(const SnackBar(content: Text('Cliente actualizado')));
         _cargarClientes();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error al editar cliente')),
@@ -4322,10 +4286,6 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
         _montoController.clear();
         _cuotasController.clear();
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(
           context,
@@ -5322,10 +5282,6 @@ class _NuevoPrestamoScreenState extends State<NuevoPrestamoScreen> {
           _nombreCliente = null;
         });
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(
           context,
@@ -6225,10 +6181,6 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
           );
         }
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         var mensajeError = 'Error al registrar pago';
         if (error['detail'] != null) {
@@ -6280,10 +6232,6 @@ class _RegistroCobrosScreenState extends State<RegistroCobrosScreen> {
           _cargarClientePorId(_clienteId!);
         }
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         var msg = 'Error al pasar cuota';
         if (error['detail'] is String) msg = error['detail'];
@@ -6783,10 +6731,6 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
           const SnackBar(content: Text('Gasto registrado correctamente')),
         );
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -6850,10 +6794,6 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
           ),
         );
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error al hacer cierre')),
@@ -6893,10 +6833,6 @@ class _ResumenDiaScreenState extends State<ResumenDiaScreen> {
           ),
         );
       } else {
-        if (biometrico && response.statusCode == 401) {
-          await BiometricService.deleteCredentials();
-          if (mounted) setState(() => _hasBiometricCredentials = false);
-        }
         final error = jsonDecode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(error['detail'] ?? 'Error al desactivar cierre')),
