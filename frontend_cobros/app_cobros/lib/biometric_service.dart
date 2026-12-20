@@ -7,6 +7,7 @@ class BiometricService {
 
   static const _emailKey = 'biometric_email';
   static const _passwordKey = 'biometric_password';
+  static const _declinedKey = 'biometric_declined';
 
   static Future<bool> isAvailable() async {
     try {
@@ -52,5 +53,17 @@ class BiometricService {
   static Future<void> deleteCredentials() async {
     await _storage.delete(key: _emailKey);
     await _storage.delete(key: _passwordKey);
+  }
+
+  static Future<bool> isDeclined() async {
+    return (await _storage.read(key: _declinedKey)) == 'true';
+  }
+
+  static Future<void> setDeclined(bool value) async {
+    if (value) {
+      await _storage.write(key: _declinedKey, value: 'true');
+    } else {
+      await _storage.delete(key: _declinedKey);
+    }
   }
 }

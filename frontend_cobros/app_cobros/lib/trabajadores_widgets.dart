@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:convert';
 
 import 'api_client.dart';
+import 'biometric_service.dart';
 import 'prestamos_widgets.dart';
 import 'remix_ui.dart';
 import 'session.dart';
@@ -750,6 +751,8 @@ class _PerfilScreenState extends State<PerfilScreen> {
   bool _cargando = true;
   bool _subiendoFoto = false;
   String? _avatarUrl;
+  bool _biometricAvailable = false;
+  bool _huellaActiva = false;
 
   @override
   void initState() {
@@ -777,6 +780,10 @@ class _PerfilScreenState extends State<PerfilScreen> {
         _avatarUrl = p['avatar_url'] as String?;
         SessionGlobal.avatarUrl = _avatarUrl;
       }
+      final bioAvail = await BiometricService.isAvailable();
+      final hasCreds = await BiometricService.hasCredentials();
+      _biometricAvailable = bioAvail;
+      _huellaActiva = bioAvail && hasCreds;
     } catch (_) {}
     if (mounted) setState(() => _cargando = false);
   }
@@ -1016,6 +1023,44 @@ class _PerfilScreenState extends State<PerfilScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  if (_biometricAvailable) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Inicio de sesión con huella'),
+                      subtitle: Text(
+                        _huellaActiva
+                            ? 'Se pedirá tu huella al abrir la app'
+                            : 'Actívala para entrar con tu huella',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      value: _huellaActiva,
+                      onChanged: (val) async {
+                        if (!val) {
+                          await BiometricService.deleteCredentials();
+                          await BiometricService.setDeclined(true);
+                          if (mounted) {
+                            setState(() => _huellaActiva = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Inicio con huella desactivado')),
+                            );
+                          }
+                        } else {
+                          await BiometricService.setDeclined(false);
+                          if (mounted) {
+                            setState(() => _huellaActiva = true);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Huella habilitada: se registrará en tu próximo inicio de sesión',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     height: 46,
@@ -1062,6 +1107,44 @@ class _PerfilScreenState extends State<PerfilScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  if (_biometricAvailable) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Inicio de sesión con huella'),
+                      subtitle: Text(
+                        _huellaActiva
+                            ? 'Se pedirá tu huella al abrir la app'
+                            : 'Actívala para entrar con tu huella',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      value: _huellaActiva,
+                      onChanged: (val) async {
+                        if (!val) {
+                          await BiometricService.deleteCredentials();
+                          await BiometricService.setDeclined(true);
+                          if (mounted) {
+                            setState(() => _huellaActiva = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Inicio con huella desactivado')),
+                            );
+                          }
+                        } else {
+                          await BiometricService.setDeclined(false);
+                          if (mounted) {
+                            setState(() => _huellaActiva = true);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Huella habilitada: se registrará en tu próximo inicio de sesión',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     height: 46,
