@@ -30,13 +30,10 @@ try {
 
 $apkPath = Resolve-Path "frontend_cobros\app_cobros\build\app\outputs\flutter-apk\app-release.apk"
 
-# 3. Subir APK al servidor
-Write-Host "Subiendo APK a $ApiUrl/api/app/subir-apk ..." -ForegroundColor Cyan
-curl.exe -f -X POST "$ApiUrl/api/app/subir-apk" `
-    -F "version_code=$newCode" `
-    -F "version_name=$versionName" `
-    -F "notas=$Notas" `
-    -F "clave=$Clave" `
-    -F "archivo=@$apkPath"
+# 3. Publicar APK en GitHub Releases
+$tag = "v$versionName+$newCode"
+Write-Host "Publicando Release $tag en GitHub..." -ForegroundColor Cyan
+gh release create $tag "$apkPath" --title $tag --notes "$Notas"
+if ($LASTEXITCODE -ne 0) { throw "Fallo gh release create. Asegurate de tener GitHub CLI (gh) instalado y autenticado (gh auth login)." }
 
-Write-Host "`nAPK v$versionName+$newCode publicado correctamente." -ForegroundColor Green
+Write-Host "`nAPK $tag publicado correctamente en GitHub Releases." -ForegroundColor Green

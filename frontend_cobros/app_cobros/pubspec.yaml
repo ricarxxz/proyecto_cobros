@@ -1,7 +1,7 @@
 name: app_cobros
 description: "A new Flutter project."
 publish_to: 'none'
-version: 1.0.0+5
+version: 1.0.0+7
 
 environment:
   sdk: ^3.11.4

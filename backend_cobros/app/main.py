@@ -80,11 +80,40 @@ def create_app() -> FastAPI:
 
     @api.get("/api/app/version")
     def obtener_version_app():
-        ruta = os.path.join("uploads", "apk", "version.json")
-        if not os.path.exists(ruta):
+        import re
+        import urllib.request
+
+        repo = os.getenv("GITHUB_REPO", "ricarxxz/proyecto_cobros")
+        url = f"https://api.github.com/repos/{repo}/releases/latest"
+        req = urllib.request.Request(
+            url,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "proyecto-cobros"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:
             return {"version_code": 0, "version_name": "0.0.0", "apk_url": "", "notas": ""}
-        with open(ruta, "r", encoding="utf-8") as f:
-            return json.load(f)
+
+        tag = data.get("tag_name", "")
+        m = re.match(r"^v?(\d+\.\d+\.\d+)\+(\d+)$", tag)
+        if not m:
+            return {"version_code": 0, "version_name": "0.0.0", "apk_url": "", "notas": ""}
+
+        version_name = m.group(1)
+        version_code = int(m.group(2))
+        apk_url = ""
+        for asset in data.get("assets", []):
+            if str(asset.get("name", "")).endswith(".apk"):
+                apk_url = asset.get("browser_download_url", "")
+                break
+
+        return {
+            "version_code": version_code,
+            "version_name": version_name,
+            "apk_url": apk_url,
+            "notas": data.get("body") or "",
+        }
 
     @api.post("/api/app/subir-apk")
     def subir_apk(
